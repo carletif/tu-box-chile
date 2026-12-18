@@ -2,9 +2,8 @@
 // Sólo usa la clave pública "anon": todos los permisos los aplican las políticas RLS y las
 // funciones RPC del servidor (ver supabase/migrations). No incluye claves administrativas.
 //
-// ESTADO: migraciones aplicadas y RLS/RPC verificados en el proyecto de desarrollo con SQL.
-// La prueba de este adaptador contra Supabase (npm run test:supabase) está lista pero requiere
-// que la red del entorno permita el host del proyecto. Ver BLOCKERS.md.
+// ESTADO: probado contra el proyecto Supabase de desarrollo con cuentas ficticias
+// (npm run test:supabase): flujo completo, RLS, Storage privado y funciones de admin.
 
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { defaultSettings } from '../../domain/defaults'
@@ -219,6 +218,21 @@ export class SupabaseApi implements TuBoxApi {
 
   constructor(url: string, anonKey: string) {
     this.sb = createClient(url, anonKey, { auth: { persistSession: true, autoRefreshToken: true } })
+    // Toda función de administración exige rol admin también en el cliente, para dar un error
+    // claro. La protección real está en el servidor (RLS + require_admin() en cada RPC).
+    const raw = this.admin as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>
+    this.admin = Object.fromEntries(
+      Object.entries(raw).map(([k, fn]) => [k, async (...a: unknown[]) => {
+        await this.requireAdmin()
+        return fn(...a)
+      }]),
+    ) as unknown as TuBoxApi['admin']
+  }
+
+  private async requireAdmin() {
+    const p = this.profile ?? (await this.loadProfile())
+    if (!p) throw new ApiError('unauthenticated', 'Tenés que iniciar sesión.')
+    if (p.role !== 'admin') throw new ApiError('forbidden', 'Acceso restringido al administrador.')
   }
 
   now() {

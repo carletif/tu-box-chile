@@ -1,6 +1,7 @@
 // Prueba de integración contra el proyecto Supabase de DESARROLLO, con cuentas ficticias.
 // Se omite si no están las variables (ver .env.example). Ejecutar con: npm run test:supabase
 // Crea datos ficticios nuevos en cada corrida (no borra nada).
+import { createClient } from '@supabase/supabase-js'
 import { describe, expect, it } from 'vitest'
 import { ApiError } from '../api'
 import { SupabaseApi } from './SupabaseApi'
@@ -69,7 +70,14 @@ describe.skipIf(!enabled)('Supabase (proyecto de desarrollo, datos ficticios)', 
     expect((await bruno.listMyReservations()).some((x) => x.reservation.id === r.id)).toBe(false)
     await expectError(ana.admin.reviewPayment(pay.id, { approve: true }), ['forbidden'])
     await expectError(ana.admin.listCustomers(), ['forbidden'])
-    await expectError(ana.updateProfile({ role: 'admin' } as never), ['forbidden', 'validation'])
+    // Intento directo de escalar el rol saltando la app (cliente Supabase crudo)
+    const raw = createClient(URL!, KEY!, { auth: { persistSession: false } })
+    const { data: auth } = await raw.auth.signInWithPassword({ email: 'ana@tubox.test', password: PW! })
+    const { error: roleErr } = await raw.from('profiles').update({ role: 'admin' }).eq('id', auth.user!.id)
+    expect(roleErr?.code).toBe('42501')
+    const { data: others } = await raw.from('profiles').select('id')
+    expect(others).toHaveLength(1) // sólo su propio perfil
+    await raw.auth.signOut({ scope: 'local' })
     expect((await ana.getCurrentUser())?.role).toBe('customer')
 
     // No puede registrar la compra antes de la aprobación

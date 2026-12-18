@@ -7,4 +7,4 @@
 - Repositorio `carletif/tu-box-chile`, rama `develop`, push tras cada avance verificado.
 - Supabase: proyecto de desarrollo verificado vacío; 5 migraciones aplicadas; linter de seguridad revisado; cuentas ficticias creadas; RLS y RPC verificados por SQL.
 - E2E Playwright (escritorio y móvil) pasando; corregida la semilla demo incompleta.
-- Bloqueo: la red del entorno no permite el host de Supabase, por lo que el adaptador no se probó en vivo.
+- Oty permitió el host de Supabase: `npm run test:supabase` pasa (flujo completo) e interfaz admin verificada en modo Supabase. Corregido: el panel admin exige rol también en el cliente.

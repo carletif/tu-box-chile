@@ -3,6 +3,7 @@
 ## Hecho (probado)
 - [x] P0 Infraestructura, autenticación, esquema, RLS, Storage privado, auditoría
 - [x] P0 Migraciones aplicadas en Supabase (desarrollo) y endurecidas
+- [x] P0 App probada contra Supabase con cuentas ficticias
 - [x] P1 Página pública, calculadora, FAQ, términos provisorios, registro e ingreso
 - [x] P2 Reserva, instrucciones de transferencia, comprobante, validación de pagos (CLP/ARS)
 - [x] P3 Registro de compra y recepción de paquetes con categoría automática, foto y etiqueta QR
@@ -14,7 +15,6 @@
 - [x] P9 Documentación
 
 ## Pendiente
-- [ ] Probar la app contra Supabase cuando la red del entorno permita el host (`npm run test:supabase`)
 - [ ] Configurar Authentication en Supabase (URL del sitio, redirecciones, SMTP) — Oty
 - [ ] Cargar datos reales: cuentas bancarias, WhatsApp, dirección, ubicaciones — Oty
 - [ ] Revisión legal de términos y privacidad — Oty

@@ -59,7 +59,7 @@ Ver [HANDOVER.md](HANDOVER.md) para la lista completa de lo que hay que configur
 | `npm test` | Pruebas unitarias y de integración del dominio y del modo demo (Vitest) |
 | `npm run test:sql` | Levanta un Postgres temporal, aplica migraciones y prueba flujos + RLS |
 | `npm run test:e2e` | Pruebas de interfaz con Playwright (escritorio y móvil), siempre en modo demo |
-| `npm run test:supabase` | Prueba el adaptador contra el proyecto Supabase de desarrollo (requiere `.env.local` y red) |
+| `npm run test:supabase` | Prueba el adaptador contra el proyecto Supabase de desarrollo (requiere `.env.local` con `SUPABASE_TEST_PASSWORD`; detrás de un proxy, anteponer `NODE_USE_ENV_PROXY=1`) |
 
 ## Documentación
 

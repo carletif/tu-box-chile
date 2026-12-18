@@ -9,7 +9,8 @@ Resultados reales de la última corrida en el entorno de desarrollo.
 | E2E Playwright (Chrome, escritorio y Pixel 7) | `npm run test:e2e` | **5 pasadas**, 3 omitidas por diseño (cada prueba corre sólo en su perfil) |
 | Typecheck | `npx tsc -b` | Sin errores |
 | Supabase (desarrollo), verificación por SQL | MCP de Supabase | RLS y RPC verificados (ver abajo) |
-| Adaptador contra Supabase | `npm run test:supabase` | **No ejecutada**: la red del entorno bloquea el host (ver BLOCKERS.md) |
+| Adaptador contra Supabase (desarrollo, cuentas ficticias) | `npm run test:supabase` | **1 prueba de flujo completo pasada** (≈27 s, más de 40 aserciones) |
+| Interfaz en modo Supabase | Chrome contra build con `.env.local` | Login de admin, dashboard y pagos cargan datos reales del proyecto de desarrollo, sin errores de consola |
 
 ## Pruebas obligatorias del prompt
 
@@ -41,7 +42,11 @@ En una transacción revertida (no quedaron datos):
 - Anónimo ve sólo `contact, exchange_rate, limits, periods, pickup_hours` y las 3 categorías.
 - Ana llamando `admin_run_expiry_check()` → error "Acceso restringido al administrador".
 
+## Prueba en vivo contra Supabase (`npm run test:supabase`)
+Con Ana, Bruno y Admin ficticios: lectura anónima de tarifas (3.000/6.000/9.000) sin datos bancarios; reserva Chico en ARS (4.500); comprobante en bucket privado con URL firmada; Bruno no puede ver la reserva, ni el comprobante, ni adjuntar a ese pago, ni cancelar el retiro de Ana; Ana no puede usar funciones de admin ni cambiarse el rol por la API directa (42501) y sólo ve su perfil; no se registra la compra antes de la aprobación; admin aprueba; compra con factura privada; recepción de 12 kg → Grande con diferencia de $6.000; retiro solicitado y confirmado pero entrega bloqueada por saldo; pago de diferencia → entrega; paquete de 30 kg / 120 cm rechazado; dashboard, notificaciones y auditoría con datos.
+
 ## Problemas encontrados y corregidos en esta iteración
+- Funciones de lectura del panel admin en modo Supabase devolvían listas vacías a un cliente en vez de error → ahora exigen rol admin (el servidor ya lo protegía por RLS).
 - Semilla demo incompleta si se recargaba la página durante la carga → login fallaba. Corregido con marca de finalización.
 - Las E2E tomaban `.env.local` y compilaban en modo Supabase → ahora fuerzan modo demo.
 - Avisos del linter de Supabase (search_path, is_admin anónimo) → migración de endurecimiento.
