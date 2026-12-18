@@ -28,6 +28,12 @@
 - La fecha de recepción y la configuración se validan en el servidor o antes de guardar.
 - Las cuentas de prueba usan dominio `.test` y se crearon sin enviar emails.
 
+## Mejora de rendimiento de RLS (18-dic, autorizada por Oty)
+- 13 políticas pasaron de `auth.uid()` / `is_admin()` a `(select auth.uid())` / `(select public.is_admin())`. Antes y después: mismas tablas, acciones (`SELECT`, `UPDATE`, `ALL`), roles (`authenticated`) y condiciones.
+- Verificado después de aplicarla: 62 pruebas SQL locales, prueba en vivo completa y una revisión directa en Supabase (Ana ve sólo lo suyo; Bruno ve 0 reservas, pagos y retiros ajenos; nadie ve archivos ajenos; el admin ve todo; anónimo sólo la configuración pública). Sin regresiones, no hubo que revertir.
+- Reversión disponible: `supabase/rollback/20261218000900_rls_initplan_revert.sql`.
+- La función del job de vencimientos (`cron_expiry_check_santiago`) no es ejecutable por `anon` ni `authenticated`.
+
 ## Pendiente antes de producción
 - Revisar en Supabase → Authentication: confirmación de email activada, URL del sitio y redirecciones, SMTP propio, protección contra contraseñas filtradas, límites de tasa.
 - Revisión legal de términos y política de privacidad.

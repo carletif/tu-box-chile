@@ -4,7 +4,7 @@ Resultados reales de la última corrida en el entorno de desarrollo.
 
 | Suite | Comando | Resultado |
 |---|---|---|
-| Unitarias + integración (dominio y modo demo) | `npm test` | **57 pasadas**, 1 omitida (la de Supabase, que se corre aparte) |
+| Unitarias + integración (dominio y modo demo) | `npm test` | **64 pasadas**, 1 omitida (la de Supabase, que se corre aparte) |
 | SQL: migraciones + flujos + RLS en Postgres 16 local | `npm run test:sql` | **62 verificaciones OK** — "TODAS LAS PRUEBAS SQL PASARON" |
 | E2E Playwright (Chrome, escritorio y Pixel 7) | `npm run test:e2e` | **5 pasadas**, 3 omitidas por diseño (cada prueba corre sólo en su perfil) |
 | Typecheck | `npx tsc -b` | Sin errores |
@@ -59,3 +59,8 @@ Con Ana, Bruno y Admin ficticios: lectura anónima de tarifas (3.000/6.000/9.000
 - Renovación de un paquete reclasificado a Mediano cuesta $6.000.
 - Retiros: día deshabilitado, más de 60 días o sin paquetes → rechazado; el cliente puede cancelar y volver a pedir; no se entrega dos veces ni se reconfirma un retiro entregado.
 - Demo portátil: carga, ingreso y navegación con y sin localStorage, sin errores de consola.
+
+## Después de la mejora de RLS (18-dic, 00:10 hora de Santiago)
+- SQL local: 62 verificaciones OK. En vivo contra Supabase: flujo completo OK. Revisión directa de aislamiento en Supabase: OK. Unitarias: 64 OK. Interfaz: 5 OK.
+- Error encontrado al re-correr: **la demo no arrancaba algunos días** porque los datos de ejemplo pedían un horario de retiro que no existe los domingos. Corregido y cubierto con una prueba nueva que carga la demo en los 7 días de la semana (falla sin la corrección, pasa con ella). La demo publicada se actualizó.
+- Job de vencimientos: corre cada hora y actúa sólo cuando en America/Santiago son las 9:00 (verificado: 12:00 UTC en diciembre y 13:00 UTC en junio equivalen a las 9:00 de Santiago).

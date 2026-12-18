@@ -11,8 +11,9 @@ Migraciones en `supabase/migrations/` (aplicar en orden):
 | `…0500_hardening.sql` | `search_path` fijo en funciones auxiliares, `is_admin()` sin acceso anónimo |
 | `…0600_classify_exact.sql` | Clasificación con volumen exacto y por tamaño de categoría |
 | `…0700_received_at_check.sql` | La fecha de recepción no puede ser futura ni anterior a la reserva |
-| `…0800_expiry_cron.sql` | Chequeo diario de vencimientos con pg_cron (12:00 UTC); se omite si pg_cron no existe |
-| `…0900_rls_initplan.sql` | Rendimiento: las políticas evalúan `auth.uid()` una vez por consulta. **Pendiente de aplicar** en Supabase (la herramienta pidió confirmación de Oty) |
+| `…0800_expiry_cron.sql` | Activa pg_cron y crea el job de vencimientos (reemplazado por la 1000); se omite si pg_cron no existe |
+| `…0900_rls_initplan.sql` | Rendimiento: las políticas evalúan `auth.uid()` una vez por consulta; mismas reglas de acceso. Reversión en `supabase/rollback/` |
+| `…1000_expiry_cron_santiago.sql` | El chequeo de vencimientos corre a las 9:00 hora de Santiago (America/Santiago), también con cambio de horario |
 
 ## Tablas
 
@@ -47,4 +48,4 @@ Migraciones en `supabase/migrations/` (aplicar en orden):
 Buckets **privados** `receipts`, `invoices`, `package-photos` (≤10 MB; JPG/PNG/WebP y PDF salvo fotos). Rutas `<customer_id>/<uuid>.<ext>`; el cliente sólo sube y lee en su carpeta; el admin lee todo y sube fotos. Acceso por URL firmada temporal.
 
 ## Estado en el proyecto de desarrollo
-Proyecto "Tu Box Chile" (`jembijrsjnszfehxmrjx`): las 8 migraciones están aplicadas (18-dic-2026), con el job `tubox-expiry-check` activo en pg_cron. 16 tablas con RLS, 3 buckets privados, 4 políticas de Storage, 3 categorías y 7 claves de configuración. Cuentas ficticias de prueba: `admin@tubox.test`, `ana@tubox.test`, `bruno@tubox.test` (contraseña sólo en `.env.local` local, no versionada).
+Proyecto "Tu Box Chile" (`jembijrsjnszfehxmrjx`): las 10 migraciones están aplicadas (18-dic-2026), con el job `tubox-expiry-check` activo en pg_cron (corre cada hora y actúa sólo a las 9:00 de Santiago). 16 tablas con RLS, 3 buckets privados, 4 políticas de Storage, 3 categorías y 7 claves de configuración. Cuentas ficticias de prueba: `admin@tubox.test`, `ana@tubox.test`, `bruno@tubox.test` (contraseña sólo en `.env.local` local, no versionada).

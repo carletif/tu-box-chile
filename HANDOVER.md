@@ -30,7 +30,7 @@ Código: rama `develop` de `carletif/tu-box-chile`.
 ## Pruebas
 | Suite | Resultado |
 |---|---|
-| Unitarias + integración del dominio y la demo | 57 pasadas |
+| Unitarias + integración del dominio y la demo | 64 pasadas |
 | SQL en Postgres local (migraciones, flujos, RLS) | 62 verificaciones pasadas |
 | Interfaz en Chrome, computadora y celular | 5 pasadas |
 | En vivo contra Supabase de desarrollo | 1 flujo completo pasado |
@@ -50,7 +50,7 @@ Detalle en [TEST_REPORT.md](TEST_REPORT.md).
 Corregidos al cierre de la fase 1: panel admin en Supabase que mostraba listas vacías a un cliente (ahora dice "Acceso restringido"), y datos de demo incompletos si se recargaba la página durante la carga.
 
 ## Decisiones que tomé sin consultarte
-Están todas en [DECISIONS.md](DECISIONS.md). Las de esta fase: volumen exacto y orden por tamaño, validación de configuración, fecha de recepción acotada, chequeo diario de vencimientos a las 9:00 de Santiago con pg_cron (extensión gratuita de Supabase) y una demo publicada como página privada tuya con datos ficticios.
+Están todas en [DECISIONS.md](DECISIONS.md). Las de esta fase: volumen exacto y orden por tamaño, validación de configuración, fecha de recepción acotada, chequeo diario de vencimientos a las 9:00 hora de Santiago (America/Santiago) con pg_cron (extensión gratuita de Supabase) y una demo publicada como página privada tuya con datos ficticios.
 
 ## Riesgos
 - El tipo de cambio es manual: si no se actualiza, los montos en ARS quedan desfasados.
@@ -58,8 +58,10 @@ Están todas en [DECISIONS.md](DECISIONS.md). Las de esta fase: volumen exacto y
 - Al salir, Supabase cierra la sesión en todos los dispositivos del usuario (comportamiento por defecto).
 - La protección contra contraseñas filtradas de Supabase está apagada (se activa en Auth; puede requerir plan pago).
 
-## Pendiente de tu confirmación
-- La migración `0900_rls_initplan` (mismas reglas de seguridad, consultas más rápidas) está en el repositorio pero no se aplicó en Supabase: la herramienta pidió tu confirmación y no hubo respuesta.
+## Actualización 18-dic, 00:15 (hora de Santiago)
+- **Mejora de rendimiento de RLS aplicada** con tu autorización: mismos permisos (verificado antes y después), todas las pruebas de seguridad y aislamiento pasan, no hizo falta revertir. Hay un script de reversión en `supabase/rollback/`.
+- **Vencimientos**: la revisión automática corre a las **9:00 hora de Santiago (America/Santiago)** todo el año, incluido el cambio de horario.
+- **Error corregido**: la demo no arrancaba ciertos días (los domingos hay menos horarios de retiro). Ya está corregido, con prueba nueva, y la demo está actualizada.
 
 ## Lo que tenés que configurar
 1. **Supabase → Authentication → URL Configuration**: la dirección del sitio y las de redirección (`/mi-box`, `/restablecer`) cuando haya dominio.

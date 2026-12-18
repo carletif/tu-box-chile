@@ -175,14 +175,20 @@ export async function seedDemo(api: DemoApi, setClock: (d: Date | null) => void)
     while (!hours.find((h) => h.weekday === weekdayOf(d))?.enabled) d = isoDateInSantiago(new Date(new Date(d).getTime() + 86_400_000))
     return d
   }
+  // Horario válido para ese día (los domingos hay menos franjas): el preferido si existe, si no el primero.
+  const slotFor = (date: string, preferred: string) => {
+    const slots = api.rawDb.settings.pickupHours.find((h) => h.weekday === weekdayOf(date))?.slots ?? []
+    return slots.includes(preferred) ? preferred : slots[0]
+  }
   asCustomer('bruno@demo.com')
   const b1b = await api.getReservation(b1.id)
-  await api.createPickupRequest({ packageIds: [b1b.pkg!.id], date: future(2), slot: '11:00-12:00', notes: 'Viajo el fin de semana' })
+  await api.createPickupRequest({ packageIds: [b1b.pkg!.id], date: future(2), slot: slotFor(future(2), '11:00-12:00'), notes: 'Viajo el fin de semana' })
 
   // Entrega histórica de Carla (registrada con fechas pasadas).
   setClock(daysAgo(49))
   asCustomer('carla@demo.com')
-  const pk = await api.createPickupRequest({ packageIds: [c2pkg.pkg.id], date: isoDateInSantiago(daysAgo(47)), slot: '16:00-17:00' })
+  const carlaDate = isoDateInSantiago(daysAgo(47))
+  const pk = await api.createPickupRequest({ packageIds: [c2pkg.pkg.id], date: carlaDate, slot: slotFor(carlaDate, '16:00-17:00') })
   asAdmin()
   await api.admin.confirmPickup(pk.id, {})
   setClock(daysAgo(47))
@@ -192,7 +198,7 @@ export async function seedDemo(api: DemoApi, setClock: (d: Date | null) => void)
   setClock(null)
   asCustomer('ana@demo.com')
   const a1b = await api.getReservation(a1.id)
-  const pkA = await api.createPickupRequest({ packageIds: [a1b.pkg!.id], date: future(4), slot: '10:00-11:00' })
+  const pkA = await api.createPickupRequest({ packageIds: [a1b.pkg!.id], date: future(4), slot: slotFor(future(4), '10:00-11:00') })
   asAdmin()
   await api.admin.confirmPickup(pkA.id, {})
 

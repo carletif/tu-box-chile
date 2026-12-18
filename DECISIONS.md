@@ -25,3 +25,6 @@
 | 21 | Chequeo diario de vencimientos con pg_cron a las 12:00 UTC | Avisos previos sin depender de que el admin abra el panel |
 | 22 | Demo publicada como página privada de Oty (build `build:demo`, datos en memoria si el navegador no permite guardarlos) | Poder probar sin instalar nada; no es producción ni usa datos reales |
 | 23 | Confirmaciones dentro de la página en lugar de `window.confirm` | Algunos navegadores y vistas embebidas las bloquean |
+| 24 | Políticas RLS con `(select auth.uid())` (autorizado por Oty) | Mejor rendimiento sin cambiar permisos; verificado antes y después |
+| 25 | Job de vencimientos cada hora con control de la hora de Santiago | pg_cron de Supabase usa GMT y no permite cambiar su zona; así corre a las 9:00 de Santiago todo el año |
+| 26 | Datos de demo eligen un horario de retiro válido para cada día | Los domingos hay menos franjas: la demo no arrancaba ciertos días |
