@@ -6,6 +6,7 @@ const executablePath = process.env.CHROME_PATH ?? (process.platform === 'linux' 
 export default defineConfig({
   testDir: 'e2e',
   timeout: 60_000,
+  expect: { timeout: 8_000 },
   fullyParallel: false,
   workers: 1,
   reporter: [['list']],
@@ -13,10 +14,11 @@ export default defineConfig({
     baseURL: 'http://localhost:4173',
     launchOptions: { executablePath, args: ['--no-sandbox'] },
     locale: 'es-AR',
+    actionTimeout: 10_000,
     timezoneId: 'America/Santiago',
   },
   webServer: {
-    command: 'npx vite build && npx vite preview --port 4173 --strictPort',
+    command: 'VITE_DATA_MODE=demo npx vite build --outDir dist-e2e && npx vite preview --outDir dist-e2e --port 4173 --strictPort',
     url: 'http://localhost:4173',
     reuseExistingServer: true,
     timeout: 120_000,

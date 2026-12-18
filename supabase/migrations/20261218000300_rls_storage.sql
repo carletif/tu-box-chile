@@ -2,8 +2,15 @@
 
 -- ───────────────────────── permisos de funciones ─────────────────────────
 -- Por defecto nadie ejecuta funciones; sólo se habilitan las RPC públicas.
-revoke execute on all functions in schema public from public;
-revoke execute on all functions in schema public from anon, authenticated;
+-- Sólo las funciones de esta aplicación (no toca funciones propias de Supabase).
+do $$
+declare f record;
+begin
+  for f in select p.oid::regprocedure as sig from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+           where n.nspname = 'public' and p.prokind = 'f' and p.proname <> 'rls_auto_enable' loop
+    execute format('revoke execute on function %s from public, anon, authenticated', f.sig);
+  end loop;
+end $$;
 
 grant execute on function public.is_admin() to anon, authenticated;
 grant execute on function public.create_reservation(text, text) to authenticated;
@@ -32,6 +39,8 @@ grant execute on function public.convert_from_clp(integer, text, numeric) to ano
 
 -- ───────────────────────── permisos de tablas ─────────────────────────
 grant usage on schema public to anon, authenticated;
+-- Supabase otorga ALL por defecto a anon/authenticated: se revoca y se otorga lo mínimo.
+revoke all on all tables in schema public from anon, authenticated;
 grant select on public.service_categories, public.settings to anon;
 grant select on all tables in schema public to authenticated;
 -- Escrituras directas permitidas (siempre filtradas por RLS):

@@ -1,3 +1,4 @@
+create schema if not exists extensions;
 -- Stub mínimo de Supabase (auth + storage + roles) para probar migraciones y RLS en Postgres local.
 -- NO se usa en producción: Supabase ya provee estos objetos.
 do $$ begin

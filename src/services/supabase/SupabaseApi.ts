@@ -2,8 +2,9 @@
 // Sólo usa la clave pública "anon": todos los permisos los aplican las políticas RLS y las
 // funciones RPC del servidor (ver supabase/migrations). No incluye claves administrativas.
 //
-// ESTADO: escrito contra el esquema de las migraciones, pero NO probado contra un proyecto
-// Supabase real (no había credenciales disponibles). Ver BLOCKERS.md.
+// ESTADO: migraciones aplicadas y RLS/RPC verificados en el proyecto de desarrollo con SQL.
+// La prueba de este adaptador contra Supabase (npm run test:supabase) está lista pero requiere
+// que la red del entorno permita el host del proyecto. Ver BLOCKERS.md.
 
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { defaultSettings } from '../../domain/defaults'

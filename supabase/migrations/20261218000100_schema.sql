@@ -2,7 +2,8 @@
 -- Montos: CLP como integer (sin decimales); importes en moneda elegida como numeric(14,2).
 -- Fechas en timestamptz (UTC). Estados con CHECK para evitar valores inválidos.
 
-create extension if not exists pgcrypto;
+create schema if not exists extensions;
+create extension if not exists pgcrypto with schema extensions;
 
 -- ───────────────────────── perfiles ─────────────────────────
 create table public.profiles (

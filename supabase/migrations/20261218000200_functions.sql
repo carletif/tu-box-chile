@@ -54,7 +54,7 @@ language plpgsql volatile as $$
 declare
   alphabet constant text := '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
   result text := p_prefix || '-';
-  b bytea := gen_random_bytes(6);
+  b bytea := extensions.gen_random_bytes(6);
 begin
   for i in 0..5 loop
     result := result || substr(alphabet, (get_byte(b, i) % length(alphabet)) + 1, 1);

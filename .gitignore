@@ -29,3 +29,4 @@ playwright-report
 .env
 .env.*
 !.env.example
+dist-e2e
