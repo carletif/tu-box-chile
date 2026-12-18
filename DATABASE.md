@@ -12,6 +12,7 @@ Migraciones en `supabase/migrations/` (aplicar en orden):
 | `…0600_classify_exact.sql` | Clasificación con volumen exacto y por tamaño de categoría |
 | `…0700_received_at_check.sql` | La fecha de recepción no puede ser futura ni anterior a la reserva |
 | `…0800_expiry_cron.sql` | Chequeo diario de vencimientos con pg_cron (12:00 UTC); se omite si pg_cron no existe |
+| `…0900_rls_initplan.sql` | Rendimiento: las políticas evalúan `auth.uid()` una vez por consulta. **Pendiente de aplicar** en Supabase (la herramienta pidió confirmación de Oty) |
 
 ## Tablas
 
