@@ -17,8 +17,11 @@ import type {
   Purchase,
   Reservation,
   Settings,
+  ShippingInfo,
   StorageLocation,
   StoragePeriod,
+  UnregisteredPackage,
+  UnregisteredStatus,
 } from '../domain/types'
 
 export class ApiError extends Error {
@@ -63,6 +66,27 @@ export interface ReceivePackageInput {
   heightCm: number
   locationId?: string
   notes?: string
+  /** Obligatorio (mín. 10 caracteres) si un paquete admitido no tiene foto exterior. */
+  photoException?: string
+  /** Obligatorio (mín. 10 caracteres) si un paquete admitido no tiene ubicación física. */
+  locationException?: string
+}
+
+export interface UnregisteredInput {
+  ediproId?: string
+  trackingNumber?: string
+  sender?: string
+  labelName: string
+  description?: string
+  receivedAt?: string
+  weightKg: number
+  lengthCm: number
+  widthCm: number
+  heightCm: number
+  locationId?: string
+  notes?: string
+  photoException?: string
+  locationException?: string
 }
 
 export interface ReceiveResult {
@@ -89,6 +113,8 @@ export interface ReservationBundle {
   expiresAt?: string
   daysRemaining?: number
   canRenew: boolean
+  /** Dirección e instrucciones de envío: sólo con el pago de la reserva aprobado y antes de recibir el paquete. */
+  shipping?: ShippingInfo
 }
 
 export interface PaymentRow {
@@ -125,6 +151,9 @@ export interface DashboardStats {
   receivedByCurrency: Record<Currency, number>
   pendingBalanceClp: number
   occupiedLiters: number
+  /** Litros comprometidos por reservas activas que todavía no tienen paquete. */
+  reservedLiters: number
+  committedLiters: number
   capacityLiters: number
   occupancyPct: number
   notificationsPending: number
@@ -189,7 +218,15 @@ export interface TuBoxApi {
     listPickups(status?: PickupStatus | 'todos'): Promise<PickupRow[]>
     confirmPickup(id: string, input: { date?: string; slot?: string; notes?: string }): Promise<void>
     rejectPickup(id: string, notes: string): Promise<void>
-    registerDelivery(id: string, input: { receiverName: string; receiverDocument: string }): Promise<void>
+    /** Antes del turno confirmado exige `earlyDeliveryReason` (autorización registrada) o reprogramar. */
+    registerDelivery(id: string, input: { receiverName: string; receiverDocument: string; earlyDeliveryReason?: string }): Promise<void>
+    /** Agrega la foto exterior a un paquete admitido con excepción. */
+    setPackagePhoto(packageId: string, photo: { file: File | Blob; name: string }): Promise<void>
+    listUnregistered(status?: UnregisteredStatus | 'todos'): Promise<UnregisteredPackage[]>
+    registerUnregistered(input: UnregisteredInput, photo?: { file: File | Blob; name: string }): Promise<UnregisteredPackage>
+    /** Asocia un paquete sin registro a una reserva con pago aprobado y lo ingresa como recepción normal. */
+    assignUnregistered(id: string, reservationId: string): Promise<ReceiveResult>
+    closeUnregistered(id: string, input: { status: 'devuelto' | 'descartado'; notes: string }): Promise<void>
     listNotifications(status?: NotificationStatus | 'todas'): Promise<(NotificationItem & { customer: Profile })[]>
     setNotificationStatus(id: string, status: NotificationStatus): Promise<void>
     runExpiryCheck(): Promise<number>

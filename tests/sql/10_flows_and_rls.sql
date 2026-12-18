@@ -128,7 +128,7 @@ set role authenticated;
 select id as pkg_bad, storage_status as st_bad from public.admin_receive_package(:'res', 30, 120, 50, 50, :'loc') \gset
 select tests.ok(:'st_bad' = 'rechazado', 'paquete que supera los límites generales queda rechazado');
 select tests.ok((select cardinality(rejection_reasons) = 3 and location_id is null from public.packages where id = :'pkg_bad'), 'motivos de rechazo registrados y sin ubicación');
-select id as pkg, actual_category as cat, volume_liters as vol from public.admin_receive_package(:'res', 12, 50, 40, 30, :'loc', 'EDI-1', 'Caja con golpe leve') \gset
+select id as pkg, actual_category as cat, volume_liters as vol from public.admin_receive_package(:'res', 12, 50, 40, 30, :'loc', 'EDI-1', 'Caja con golpe leve', null, '00000000-0000-0000-0000-0000000000c1/foto.jpg') \gset
 select tests.ok(:'cat' = 'GRANDE' and :'vol'::numeric = 60, 'categoría real calculada: GRANDE (12 kg, 60 L)');
 select tests.ok((select amount_clp = 6000 and amount = 9000 and status = 'pendiente' from public.payments where package_id = :'pkg' and concept = 'diferencia_categoria'),
   'diferencia CHICO→GRANDE: 6000 CLP (9000 ARS) pendiente');
@@ -139,8 +139,8 @@ reset role;
 -- ── Retiro bloqueado por saldo ──
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000c1', false);
 set role authenticated;
-select tests.expect_error(format('select public.create_pickup_request(array[%L]::uuid[], %L::date, %L)', :'pkg', ((now() at time zone 'America/Santiago')::date), '11:00-12:00'),
-  '22023', 'no se agenda retiro para hoy');
+select tests.expect_error(format('select public.create_pickup_request(array[%L]::uuid[], %L::date, %L)', :'pkg', ((now() at time zone 'America/Santiago')::date - 1), '11:00-12:00'),
+  '22023', 'no se agenda retiro para un día pasado');
 select id as pk from public.create_pickup_request(array[:'pkg']::uuid[], ((now() at time zone 'America/Santiago')::date + 2), '11:00-12:00', 'Paso con mi hermana') \gset
 select tests.expect_error(format('select public.create_pickup_request(array[%L]::uuid[], %L::date, %L)', :'pkg', ((now() at time zone 'America/Santiago')::date + 3), '11:00-12:00'),
   '55000', 'no se duplica una solicitud de retiro en curso');
@@ -158,7 +158,7 @@ select public.attach_receipt(:'dif', '00000000-0000-0000-0000-0000000000c1/dif.p
 reset role;
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a1', false);
 set role authenticated;
-select public.admin_review_payment(:'dif', true);
+select public.admin_review_payment(:'dif', true, null, 9000);
 
 -- ── Vencimiento y renovación después de 30 días ──
 reset role;
@@ -177,14 +177,18 @@ select public.attach_receipt(:'ren', '00000000-0000-0000-0000-0000000000c1/ren.p
 reset role;
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a1', false);
 set role authenticated;
-select public.admin_review_payment(:'ren', true);
+select public.admin_review_payment(:'ren', true, null, 9000);
 select tests.ok((select count(*) from public.storage_periods where package_id = :'pkg' and status = 'pagado') = 2, 'renovación aprobada: 2 períodos pagados');
 select tests.ok((select p2.starts_at = p1.ends_at from public.storage_periods p1, public.storage_periods p2
   where p1.package_id = :'pkg' and p2.package_id = :'pkg' and p1.number = 1 and p2.number = 2), 'el período 2 empieza donde terminó el 1');
 select tests.ok(cardinality(public.package_block_reasons(:'pkg')) = 0, 'sin saldos pendientes');
 
 -- ── Entrega ──
-select public.admin_register_delivery(:'pk', 'Ana Prueba', '30111222');
+select tests.expect_error(format('select public.admin_register_delivery(%L, %L, %L)', :'pk', 'Ana Prueba', '30111222'), '55000',
+  'entrega anticipada (turno en 2 días) bloqueada sin autorización');
+select public.admin_register_delivery(:'pk', 'Ana Prueba', '30111222', 'Viaja antes de lo previsto, autorizado por la encargada');
+select tests.ok((select early_delivery_reason is not null and early_delivery_by is not null from public.pickup_requests where id = :'pk'),
+  'entrega anticipada con autorización registrada (motivo y responsable)');
 select tests.ok((select storage_status from public.packages where id = :'pkg') = 'entregado', 'paquete entregado');
 select tests.ok((select status from public.reservations where id = :'res') = 'finalizada', 'reserva finalizada');
 select tests.ok((select count(*) from public.package_events where reservation_id = :'res') >= 10, 'historial de movimientos registrado');
@@ -206,8 +210,8 @@ select public.attach_receipt(:'pay2', '00000000-0000-0000-0000-0000000000c1/c2.p
 reset role;
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a1', false);
 set role authenticated;
-select public.admin_review_payment(:'pay2', true);
-select id as pkg2 from public.admin_receive_package(:'res2', 3, 30, 30, 30, :'loc') \gset
+select public.admin_review_payment(:'pay2', true, null, 6000);
+select id as pkg2 from public.admin_receive_package(:'res2', 3, 30, 30, 30, :'loc', null, null, null, '00000000-0000-0000-0000-0000000000c1/foto2.jpg') \gset
 reset role;
 do $$
 declare v_pay uuid; v_pkg uuid;
@@ -218,7 +222,7 @@ begin
     select id into v_pay from public.request_renewal(v_pkg, 'CLP');
     perform public.attach_receipt(v_pay, '00000000-0000-0000-0000-0000000000c1/r.pdf', 'r.pdf', 'application/pdf', 10);
     perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a1', false);
-    perform public.admin_review_payment(v_pay, true);
+    perform public.admin_review_payment(v_pay, true, null, (select amount from public.payments where id = v_pay));
   end loop;
 end $$;
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000c1', false);
@@ -232,4 +236,4 @@ select tests.ok((select category from public.classify_package(1, 27.1, 27.1, 27.
 select tests.ok((select category from public.classify_package(1, 20, 20, 50, (select jsonb_build_object('categories', jsonb_agg(jsonb_build_object('code', code, 'maxWeightKg', max_weight_kg, 'maxLiters', max_liters, 'priceClp', price_clp))) from public.service_categories), '{"maxWeightKg":25,"maxSideCm":100,"maxSumCm":200}')) = 'CHICO', 'clasificación: exactamente 20 L es Chico');
 select tests.ok((select cardinality(violations) from public.classify_package(null, 20, 20, 50, '{"categories":[]}', '{"maxWeightKg":25,"maxSideCm":100,"maxSumCm":200}')) = 1, 'clasificación: peso nulo se rechaza');
 
-\echo 'TODAS LAS PRUEBAS SQL PASARON'
+\echo 'PRUEBAS SQL DE FLUJO Y RLS: OK'

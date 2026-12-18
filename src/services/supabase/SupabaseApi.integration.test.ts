@@ -41,6 +41,7 @@ describe.skipIf(!enabled)('Supabase (proyecto de desarrollo, datos ficticios)', 
     const settings = await anon.getSettings()
     expect(settings.categories.map((c) => c.priceClp)).toEqual([3000, 6000, 9000])
     expect(settings.bankAccounts).toEqual([]) // datos bancarios sólo para usuarios autenticados
+    expect(settings.shipping).toBeUndefined() // dirección de envío: nunca pública
     await expectError(anon.admin.dashboard(), ['unauthenticated', 'forbidden'])
 
     const ana = await login('ana@tubox.test')
@@ -49,6 +50,8 @@ describe.skipIf(!enabled)('Supabase (proyecto de desarrollo, datos ficticios)', 
     expect((await ana.getCurrentUser())?.role).toBe('customer')
     expect((await admin.getCurrentUser())?.role).toBe('admin')
     expect((await ana.getSettings()).bankAccounts.length).toBeGreaterThan(0)
+    expect((await ana.getSettings()).shipping).toBeUndefined() // el cliente la ve sólo en su reserva aprobada
+    expect((await admin.getSettings()).shipping?.instructions.length).toBeGreaterThan(0)
 
     // Reserva chica + comprobante privado
     const r = await ana.createReservation({ categoryCode: 'CHICO', currency: 'ARS' })
@@ -62,6 +65,7 @@ describe.skipIf(!enabled)('Supabase (proyecto de desarrollo, datos ficticios)', 
     const receiptId = b.receipts[0].fileId
     expect(receiptId).toMatch(/^receipts:/)
     expect(await ana.getFileUrl(receiptId)).toContain('token=')
+    expect(b.shipping).toBeUndefined() // sin pago aprobado no se muestra la dirección de envío
 
     // Aislamiento: otro cliente no ve ni usa los datos de Ana
     await expectError(bruno.getReservation(r.id), ['forbidden', 'not_found'])
@@ -84,10 +88,29 @@ describe.skipIf(!enabled)('Supabase (proyecto de desarrollo, datos ficticios)', 
     const purchase = { store: 'Tienda ficticia', orderNumber: 'TEST-001', description: 'Producto de prueba', declaredValue: 10000, declaredCurrency: 'CLP' as const }
     await expectError(ana.registerPurchase(r.id, purchase), ['conflict', 'validation'])
 
-    // Admin aprueba
-    await admin.admin.reviewPayment(pay.id, { approve: true, notes: 'Prueba automatizada' })
+    // Auditoría 1: no se aprueba un importe recibido menor al exigido (4.500 ARS)
+    await expectError(admin.admin.reviewPayment(pay.id, { approve: true }), ['validation'])
+    await expectError(admin.admin.reviewPayment(pay.id, { approve: true, receivedAmount: 4499 }), ['validation'])
+    expect((await ana.getReservation(r.id)).payments[0].status).toBe('en_revision')
+    // Admin aprueba con el importe completo
+    await admin.admin.reviewPayment(pay.id, { approve: true, notes: 'Prueba automatizada', receivedAmount: 4500 })
     expect((await admin.admin.listPayments({ status: 'aprobado' })).some((p) => p.payment.id === pay.id)).toBe(true)
 
+    // Auditoría 8: con el pago aprobado, el cliente ve la dirección de envío y las instrucciones; otro cliente no
+    b = await ana.getReservation(r.id)
+    expect(b.shipping?.addressLine).toBeTruthy()
+    expect(b.shipping?.instructions.length).toBeGreaterThan(0)
+    const { error: shipErr } = await (async () => {
+      const c = createClient(URL!, KEY!, { auth: { persistSession: false } })
+      await c.auth.signInWithPassword({ email: 'bruno@tubox.test', password: PW! })
+      const res = await c.rpc('get_shipping_info', { p_reservation: r.id })
+      await c.auth.signOut({ scope: 'local' })
+      return res
+    })()
+    expect(shipErr).not.toBeNull()
+
+    // Auditoría 3: la factura o comprobante de compra es obligatoria también en el backend
+    await expectError(ana.registerPurchase(r.id, purchase), ['validation'])
     // Compra con factura privada
     await ana.registerPurchase(r.id, purchase, { file: pdf(), name: 'factura.pdf' })
     await ana.markInTransit(r.id)
@@ -103,10 +126,16 @@ describe.skipIf(!enabled)('Supabase (proyecto de desarrollo, datos ficticios)', 
     const cur = await admin.getSettings()
     await expectError(admin.admin.updateSettings({ categories: cur.categories.map((c) => (c.code === 'CHICO' ? { ...c, maxLiters: 500 } : c)) }), ['validation'])
     expect((await admin.getSettings()).categories.find((c) => c.code === 'CHICO')?.maxLiters).toBe(20)
-    const rec = await admin.admin.receivePackage(
-      { reservationId: r.id, weightKg: 12, lengthCm: 50, widthCm: 40, heightCm: 30, locationId: loc.id },
-      { file: jpg(), name: 'foto.jpg' },
-    )
+    // Auditoría 4: sin foto exterior ni ubicación (y sin excepción justificada) no se admite
+    const base = { reservationId: r.id, weightKg: 12, lengthCm: 50, widthCm: 40, heightCm: 30 }
+    await expectError(admin.admin.receivePackage({ ...base, locationId: loc.id }), ['validation'])
+    await expectError(admin.admin.receivePackage(base, { file: jpg(), name: 'foto.jpg' }), ['validation'])
+    await expectError(admin.admin.receivePackage({ ...base, photoException: 'corto' }, { file: jpg(), name: 'foto.jpg' }), ['validation'])
+    // Auditoría 7: EdiPro con formato válido, normalizado y sin duplicados
+    const edipro = `edp-it ${Date.now().toString(36)}`
+    await expectError(admin.admin.receivePackage({ ...base, locationId: loc.id, ediproId: '¡no válido!' }, { file: jpg(), name: 'foto.jpg' }), ['validation'])
+    const rec = await admin.admin.receivePackage({ ...base, locationId: loc.id, ediproId: edipro }, { file: jpg(), name: 'foto.jpg' })
+    expect(rec.pkg.ediproId).toBe(edipro.toUpperCase().replace(/\s+/g, ''))
     expect(rec.admitted).toBe(true)
     expect(rec.pkg.actualCategory).toBe('GRANDE')
     expect(rec.differencePayment).toMatchObject({ concept: 'diferencia_categoria', amountClp: 6000 })
@@ -122,25 +151,56 @@ describe.skipIf(!enabled)('Supabase (proyecto de desarrollo, datos ficticios)', 
     await admin.admin.confirmPickup(pk.id, {})
     await expectError(admin.admin.registerDelivery(pk.id, { receiverName: 'Ana Ficticia', receiverDocument: '00000000' }), ['conflict'])
 
-    // Paga la diferencia → se entrega
+    // Paga la diferencia (no se acepta un importe menor)
     await ana.uploadReceipt(rec.differencePayment!.id, pdf(), 'diferencia.pdf')
-    await admin.admin.reviewPayment(rec.differencePayment!.id, { approve: true })
-    await admin.admin.registerDelivery(pk.id, { receiverName: 'Ana Ficticia', receiverDocument: '00000000' })
+    await expectError(admin.admin.reviewPayment(rec.differencePayment!.id, { approve: true, receivedAmount: 5999 }), ['validation'])
+    await admin.admin.reviewPayment(rec.differencePayment!.id, { approve: true, receivedAmount: 6000 })
+    // Auditoría 5: el turno es en dos días → entregar hoy exige autorización registrada
+    const who = { receiverName: 'Ana Ficticia', receiverDocument: '00000000' }
+    await expectError(admin.admin.registerDelivery(pk.id, who), ['conflict'])
+    await expectError(admin.admin.registerDelivery(pk.id, { ...who, earlyDeliveryReason: 'corto' }), ['conflict'])
+    await admin.admin.registerDelivery(pk.id, { ...who, earlyDeliveryReason: 'Cliente adelanta su viaje; autorizado por administración (prueba)' })
     b = await ana.getReservation(r.id)
     expect(b.overall).toBe('entregado')
+    expect(b.pickups.find((x) => x.id === pk.id)?.earlyDeliveryReason).toMatch(/adelanta su viaje/)
 
     // Paquete fuera de límites generales: se rechaza
     const r2 = await ana.createReservation({ categoryCode: 'MEDIANO', currency: 'CLP' })
     const pay2 = (await ana.getReservation(r2.id)).payments[0]
     await ana.uploadReceipt(pay2.id, pdf(), 'comprobante2.pdf')
-    await admin.admin.reviewPayment(pay2.id, { approve: true })
+    await admin.admin.reviewPayment(pay2.id, { approve: true, receivedAmount: 6000 })
     const bad = await admin.admin.receivePackage({ reservationId: r2.id, weightKg: 30, lengthCm: 120, widthCm: 50, heightCm: 50 })
     expect(bad.admitted).toBe(false)
     expect(bad.pkg.storageStatus).toBe('rechazado')
 
-    // Panel admin
+    // Auditoría 7: paquete recibido sin registro previo (EdiPro duplicado rechazado, foto + ubicación obligatorias)
+    await expectError(
+      admin.admin.registerUnregistered({ labelName: 'X PRUEBA', weightKg: 1, lengthCm: 10, widthCm: 10, heightCm: 10, locationId: loc.id, ediproId: edipro }, { file: jpg(), name: 'f.jpg' }),
+      ['conflict'],
+    )
+    await expectError(admin.admin.registerUnregistered({ labelName: 'X PRUEBA', weightKg: 1, lengthCm: 10, widthCm: 10, heightCm: 10 }), ['validation'])
+    const u = await admin.admin.registerUnregistered(
+      { labelName: 'X PRUEBA', trackingNumber: 'TRK-IT', weightKg: 1, lengthCm: 10, widthCm: 10, heightCm: 10, locationId: loc.id },
+      { file: jpg(), name: 'f.jpg' },
+    )
+    expect(u.code).toMatch(/^SRG-/)
+    expect((await admin.admin.listUnregistered('pendiente')).some((x) => x.id === u.id)).toBe(true)
+    await expectError(ana.admin.listUnregistered(), ['forbidden'])
+    const { data: rawU } = await (async () => {
+      const c = createClient(URL!, KEY!, { auth: { persistSession: false } })
+      await c.auth.signInWithPassword({ email: 'ana@tubox.test', password: PW! })
+      const res = await c.from('unregistered_packages').select('id')
+      await c.auth.signOut({ scope: 'local' })
+      return res
+    })()
+    expect(rawU ?? []).toHaveLength(0) // RLS: sólo administración
+    await expectError(admin.admin.closeUnregistered(u.id, { status: 'descartado', notes: 'corto' }), ['validation'])
+    await admin.admin.closeUnregistered(u.id, { status: 'descartado', notes: 'Prueba automatizada: paquete ficticio descartado' })
+
+    // Panel admin (auditoría 6: capacidad comprometida = almacenados + reservas activas)
     const stats = await admin.admin.dashboard()
     expect(stats.incomeClpTotal).toBeGreaterThanOrEqual(9000)
+    expect(stats.committedLiters).toBeGreaterThanOrEqual(stats.reservedLiters)
     expect((await admin.admin.listNotifications('todas')).length).toBeGreaterThan(0)
     expect((await admin.admin.listAudit()).length).toBeGreaterThan(0)
 

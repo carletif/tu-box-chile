@@ -32,7 +32,16 @@ import {
   TextField,
   useActionError,
 } from '../../components/ui'
-import { formatDate, formatDateTime, formatMoney } from '../../domain/format'
+import { formatDate, formatDateTime, formatMoney, isoDateInSantiago } from '../../domain/format'
+import {
+  availableSlots,
+  ediproProblem,
+  isEarlyDelivery,
+  isJustified,
+  MIN_JUSTIFICATION,
+  normalizeEdipro,
+  paymentShortfall,
+} from '../../domain/operations'
 import { classifyPackage, isLargerCategory } from '../../domain/pricing'
 import type { PaymentConcept, PaymentStatus, PickupStatus } from '../../domain/types'
 import type { InventoryFilter, PaymentRow, PickupRow } from '../../services/api'
@@ -59,7 +68,12 @@ export function AdminDashboard() {
           hint={formatMoney(d.receivedByCurrency.ARS, 'ARS')}
         />
         <Stat label="Saldos pendientes" value={formatMoney(d.pendingBalanceClp, 'CLP')} hint="Diferencias y renovaciones" tone={d.pendingBalanceClp ? 'warning' : undefined} />
-        <Stat label="Ocupación estimada" value={`${d.occupancyPct}%`} hint={`${d.occupiedLiters} de ${d.capacityLiters} L`} />
+        <Stat
+          label="Capacidad comprometida"
+          value={`${d.occupancyPct}%`}
+          hint={`${d.occupiedLiters} L en bodega + ${d.reservedLiters} L reservados de ${d.capacityLiters} L`}
+          tone={d.occupancyPct >= 90 ? 'danger' : d.occupancyPct >= 75 ? 'warning' : undefined}
+        />
       </div>
       <div className="mt-3 h-2 overflow-hidden rounded-full bg-slate-200" aria-hidden>
         <div className="h-full bg-brand-600" style={{ width: `${Math.min(100, d.occupancyPct)}%` }} />
@@ -138,6 +152,9 @@ function ReviewModal({ row, onClose, onDone }: { row: PaymentRow | null; onClose
   }, [row])
   if (!row) return null
   const p = row.payment
+  const receivedNum = Number(received)
+  const receivedValid = received.trim() !== '' && Number.isFinite(receivedNum) && receivedNum > 0
+  const missing = receivedValid ? paymentShortfall(receivedNum, p.amount) : 0
   const act = async (approve: boolean) => {
     setBusy(true)
     const ok = await run(async () => {
@@ -169,12 +186,26 @@ function ReviewModal({ row, onClose, onDone }: { row: PaymentRow | null; onClose
           </ul>
         </div>
         {error && <Alert tone="danger">{error}</Alert>}
-        <TextField label={`Importe recibido (${p.currency})`} type="number" min="1" step="0.01" value={received} onChange={(e) => setReceived(e.target.value)} />
+        <TextField
+          label={`Importe recibido (${p.currency})`}
+          hint={`Lo que efectivamente se acreditó. Debe ser al menos ${formatMoney(p.amount, p.currency)}.`}
+          type="number"
+          min="0"
+          step="0.01"
+          required
+          value={received}
+          onChange={(e) => setReceived(e.target.value)}
+        />
+        {missing > 0 && (
+          <Alert tone="warning" title="Importe insuficiente">
+            Faltan {formatMoney(missing, p.currency)}. No se puede aprobar: rechazá el pago indicando la diferencia para que el cliente la transfiera.
+          </Alert>
+        )}
         <Field label="Observaciones" hint="Obligatorio si rechazás.">
           {(id) => <Textarea id={id} value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={500} />}
         </Field>
         <div className="flex flex-wrap gap-2">
-          <Button onClick={() => act(true)} loading={busy}>
+          <Button onClick={() => act(true)} loading={busy} disabled={!receivedValid || missing > 0}>
             Aprobar
           </Button>
           <Button variant="danger" onClick={() => act(false)} loading={busy}>
@@ -256,6 +287,70 @@ export function AdminPayments() {
 }
 
 // ───────────────────────── Recepción ─────────────────────────
+type Loc = { id: string; code: string; active: boolean; usedLiters: number; capacityLiters: number }
+
+/** Foto exterior y ubicación física: obligatorias para paquetes admitidos, salvo excepción justificada. */
+export function PlacementFields({
+  locations,
+  volumeLiters,
+  required,
+  value,
+  onChange,
+  photo,
+  onPhoto,
+}: {
+  locations: Loc[]
+  volumeLiters?: number
+  required: boolean
+  value: { locationId: string; photoException: string; locationException: string }
+  onChange: (v: Partial<{ locationId: string; photoException: string; locationException: string }>) => void
+  photo: File | null
+  onPhoto: (f: File | null) => void
+}) {
+  return (
+    <div className="grid gap-3 sm:grid-cols-2">
+      <div className="space-y-2">
+        <Field label="Ubicación en bodega" required={required}>
+          {(id) => (
+            <Select id={id} value={value.locationId} onChange={(e) => onChange({ locationId: e.target.value })}>
+              <option value="">Sin asignar (requiere justificación)</option>
+              {locations.filter((l) => l.active).map((l) => {
+                const full = volumeLiters !== undefined && l.usedLiters + volumeLiters > l.capacityLiters
+                return (
+                  <option key={l.id} value={l.id} disabled={full}>
+                    {l.code} ({l.usedLiters}/{l.capacityLiters} L){full ? ' · sin lugar' : ''}
+                  </option>
+                )
+              })}
+            </Select>
+          )}
+        </Field>
+        {!value.locationId && (
+          <TextField
+            label="Motivo para no asignar ubicación"
+            hint={`Excepción justificada, mínimo ${MIN_JUSTIFICATION} caracteres. Queda en la auditoría.`}
+            value={value.locationException}
+            maxLength={500}
+            onChange={(e) => onChange({ locationException: e.target.value })}
+          />
+        )}
+      </div>
+      <div className="space-y-2">
+        <FileField label="Foto exterior" accept="image/jpeg,image/png,image/webp" hint="JPG, PNG o WEBP." capture onFile={onPhoto} required={required && !value.photoException.trim()} />
+        {!photo && (
+          <TextField
+            label="Motivo para no cargar foto"
+            hint={`Excepción justificada, mínimo ${MIN_JUSTIFICATION} caracteres. Se puede agregar la foto después.`}
+            value={value.photoException}
+            maxLength={500}
+            onChange={(e) => onChange({ photoException: e.target.value })}
+          />
+        )}
+      </div>
+    </div>
+  )
+}
+
 export function AdminReception() {
   const { api, settings } = useApp()
   const navigate = useNavigate()
@@ -264,7 +359,7 @@ export function AdminReception() {
   const [q, setQ] = useState('')
   const [resId, setResId] = useState(params.get('reserva') ?? '')
   const [m, setM] = useState({ weightKg: '', lengthCm: '', widthCm: '', heightCm: '' })
-  const [extra, setExtra] = useState({ ediproId: '', locationId: '', notes: '', receivedAt: '' })
+  const [extra, setExtra] = useState({ ediproId: '', locationId: '', notes: '', receivedAt: '', photoException: '', locationException: '' })
   const [photo, setPhoto] = useState<File | null>(null)
   const [busy, setBusy] = useState(false)
   const { error, run } = useActionError()
@@ -284,6 +379,13 @@ export function AdminReception() {
   const selected = awaiting.find((b) => b.reservation.id === resId)
   const filled = Object.values(m).every((v) => v !== '')
   const cls = filled && selected ? classifyPackage(nums, selected.reservation.tariff.categories, settings.limits) : null
+  const edipro = normalizeEdipro(extra.ediproId)
+  const ediproError = ediproProblem(edipro)
+  const admitted = !!cls?.ok
+  const loc = locations.find((l) => l.id === extra.locationId)
+  const locFull = !!(loc && cls?.ok && loc.usedLiters + cls.volumeLiters > loc.capacityLiters)
+  const missingPhoto = admitted && !photo && !isJustified(extra.photoException)
+  const missingLocation = admitted && !extra.locationId && !isJustified(extra.locationException)
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
@@ -294,10 +396,12 @@ export function AdminReception() {
         {
           reservationId: selected.reservation.id,
           ...nums,
-          ediproId: extra.ediproId || undefined,
+          ediproId: edipro,
           locationId: extra.locationId || undefined,
           notes: extra.notes || undefined,
           receivedAt: extra.receivedAt ? new Date(extra.receivedAt).toISOString() : undefined,
+          photoException: !photo && extra.photoException.trim() ? extra.photoException.trim() : undefined,
+          locationException: !extra.locationId && extra.locationException.trim() ? extra.locationException.trim() : undefined,
         },
         photo ? { file: photo, name: photo.name } : undefined,
       ),
@@ -308,7 +412,15 @@ export function AdminReception() {
 
   return (
     <>
-      <PageHeader title="Recepción de paquetes" subtitle="Registrá lo que llega a bodega. La categoría se calcula sola." />
+      <PageHeader
+        title="Recepción de paquetes"
+        subtitle="Registrá lo que llega a bodega. La categoría se calcula sola."
+        actions={
+          <LinkButton to="/admin/sin-registro" variant="secondary">
+            ¿No encontrás la reserva? Paquetes sin registro
+          </LinkButton>
+        }
+      />
       <div className="grid gap-6 lg:grid-cols-[360px_1fr]">
         <Card as="section">
           <h2 className="mb-3 font-bold">1. Reserva asociada</h2>
@@ -369,27 +481,41 @@ export function AdminReception() {
                   )}
                 </div>
               )}
+              <PlacementFields
+                locations={locations}
+                volumeLiters={cls?.ok ? cls.volumeLiters : undefined}
+                required={admitted}
+                value={extra}
+                onChange={(v) => setExtra({ ...extra, ...v })}
+                photo={photo}
+                onPhoto={setPhoto}
+              />
               <div className="grid gap-3 sm:grid-cols-2">
-                <Field label="Ubicación en bodega">
-                  {(id) => (
-                    <Select id={id} value={extra.locationId} onChange={(e) => setExtra({ ...extra, locationId: e.target.value })}>
-                      <option value="">Sin asignar</option>
-                      {locations.filter((l) => l.active).map((l) => (
-                        <option key={l.id} value={l.id}>
-                          {l.code} ({l.usedLiters}/{l.capacityLiters} L)
-                        </option>
-                      ))}
-                    </Select>
-                  )}
-                </Field>
-                <TextField label="Identificador EdiPro" hint="Si corresponde." value={extra.ediproId} onChange={(e) => setExtra({ ...extra, ediproId: e.target.value })} />
+                <TextField
+                  label="Identificador EdiPro"
+                  hint={edipro ? `Se guarda como ${edipro}. No puede repetirse.` : 'Si corresponde. No puede repetirse.'}
+                  error={extra.ediproId ? ediproError : null}
+                  value={extra.ediproId}
+                  onChange={(e) => setExtra({ ...extra, ediproId: e.target.value })}
+                />
                 <TextField label="Fecha y hora de recepción" type="datetime-local" hint="Vacío = ahora." value={extra.receivedAt} onChange={(e) => setExtra({ ...extra, receivedAt: e.target.value })} />
-                <FileField label="Foto exterior" accept="image/jpeg,image/png,image/webp" hint="JPG, PNG o WEBP." capture onFile={setPhoto} />
               </div>
               <Field label="Observaciones">
                 {(id) => <Textarea id={id} value={extra.notes} onChange={(e) => setExtra({ ...extra, notes: e.target.value })} maxLength={1000} />}
               </Field>
-              <Button type="submit" loading={busy} disabled={!filled} variant={cls && !cls.ok ? 'danger' : 'primary'}>
+              {admitted && (missingPhoto || missingLocation || locFull) && (
+                <p className="text-sm text-amber-700" role="status">
+                  {locFull
+                    ? 'La ubicación elegida no tiene lugar para este paquete.'
+                    : `Para admitir el paquete falta ${[missingPhoto && 'la foto exterior', missingLocation && 'la ubicación'].filter(Boolean).join(' y ')} (o su justificación).`}
+                </p>
+              )}
+              <Button
+                type="submit"
+                loading={busy}
+                disabled={!filled || (!!extra.ediproId && !!ediproError) || (admitted && (missingPhoto || missingLocation || locFull))}
+                variant={cls && !cls.ok ? 'danger' : 'primary'}
+              >
                 {cls && !cls.ok ? 'Registrar como rechazado' : 'Registrar recepción'}
               </Button>
             </form>
@@ -479,7 +605,14 @@ export function AdminInventory() {
                     {b.customer.firstName} {b.customer.lastName}
                   </td>
                   <td className="px-4 py-3">{b.pkg!.actualCategory ? CATEGORY_NAME[b.pkg!.actualCategory] : '—'}</td>
-                  <td className="px-4 py-3 font-mono">{b.location?.code ?? '—'}</td>
+                  <td className="px-4 py-3">
+                    <span className="font-mono">{b.location?.code ?? '—'}</span>
+                    {(b.pkg!.locationException || b.pkg!.photoException) && (
+                      <span className="block text-xs text-amber-700">
+                        {[b.pkg!.locationException && 'sin ubicación', b.pkg!.photoException && 'sin foto'].filter(Boolean).join(' · ')} (excepción)
+                      </span>
+                    )}
+                  </td>
                   <td className="px-4 py-3">{Math.floor((now - new Date(b.pkg!.receivedAt).getTime()) / 86_400_000)} días</td>
                   <td className="px-4 py-3">
                     {b.expiresAt ? (
@@ -569,13 +702,16 @@ export function AdminReservationDetail() {
                 <div className="mt-4 flex flex-wrap items-end gap-2">
                   <Field label="Mover a ubicación">
                     {(fid) => (
-                      <Select id={fid} value={loc} onChange={(e) => setLoc(e.target.value)} className="w-48">
+                      <Select id={fid} value={loc} onChange={(e) => setLoc(e.target.value)} className="w-64">
                         <option value="">Elegir…</option>
-                        {locs.data!.filter((l) => l.active).map((l) => (
-                          <option key={l.id} value={l.id}>
-                            {l.code}
-                          </option>
-                        ))}
+                        {locs.data!.filter((l) => l.active && l.id !== b.pkg!.locationId).map((l) => {
+                          const full = l.usedLiters + b.pkg!.volumeLiters > l.capacityLiters
+                          return (
+                            <option key={l.id} value={l.id} disabled={full}>
+                              {l.code} ({l.usedLiters}/{l.capacityLiters} L){full ? ' · sin lugar' : ''}
+                            </option>
+                          )
+                        })}
                       </Select>
                     )}
                   </Field>
@@ -592,6 +728,23 @@ export function AdminReservationDetail() {
                   >
                     Mover
                   </Button>
+                </div>
+              )}
+              {b.pkg.storageStatus === 'en_almacenamiento' && !b.pkg.photoFileId && (
+                <div className="mt-4">
+                  <FileField
+                    label="Agregar foto exterior"
+                    accept="image/jpeg,image/png,image/webp"
+                    hint="Cierra la excepción registrada en la recepción."
+                    capture
+                    onFile={(f) =>
+                      f &&
+                      act.run(async () => {
+                        await api.admin.setPackagePhoto(b.pkg!.id, { file: f, name: f.name })
+                        reload()
+                      })
+                    }
+                  />
                 </div>
               )}
             </Card>
@@ -718,8 +871,13 @@ function PickupActions({ row, onDone }: { row: PickupRow; onDone: () => void }) 
   const [notes, setNotes] = useState('')
   const [receiver, setReceiver] = useState(`${row.customer.firstName} ${row.customer.lastName}`)
   const [doc, setDoc] = useState('')
+  const [earlyReason, setEarlyReason] = useState('')
   const { error, run, setError } = useActionError()
-  const allSlots = [...new Set(settings?.pickupHours.flatMap((h) => h.slots) ?? [])].sort()
+  const now = api.now()
+  const today = isoDateInSantiago(now)
+  // Administración puede reprogramar a la franja en curso (cliente presente), en hora de Santiago.
+  const daySlots = settings && date ? availableSlots(date, settings.pickupHours, now, true) : []
+  const early = p.status === 'confirmado' && !!p.confirmedDate && !!p.confirmedSlot && isEarlyDelivery(p.confirmedDate, p.confirmedSlot, now)
   const done = (ok: unknown) => {
     if (ok) {
       setMode(null)
@@ -754,18 +912,19 @@ function PickupActions({ row, onDone }: { row: PickupRow; onDone: () => void }) 
       <Modal open={mode === 'reprogramar'} onClose={() => setMode(null)} title="Reprogramar retiro">
         <div className="space-y-3">
           {error && <Alert tone="danger">{error}</Alert>}
-          <TextField label="Fecha" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+          <TextField label="Fecha" type="date" min={today} value={date} onChange={(e) => { setDate(e.target.value); setSlot('') }} hint="Hora de Santiago de Chile." />
           <Field label="Horario">
             {(id) => (
               <Select id={id} value={slot} onChange={(e) => setSlot(e.target.value)}>
-                {allSlots.map((s) => (
+                <option value="">{daySlots.length ? 'Elegí un horario' : 'No quedan horarios ese día'}</option>
+                {daySlots.map((s) => (
                   <option key={s}>{s}</option>
                 ))}
               </Select>
             )}
           </Field>
           <Field label="Nota para el cliente">{(id) => <Textarea id={id} value={notes} onChange={(e) => setNotes(e.target.value)} />}</Field>
-          <Button onClick={async () => done(await run(async () => { await api.admin.confirmPickup(p.id, { date, slot, notes: notes || undefined }); return true }))}>
+          <Button disabled={!slot} onClick={async () => done(await run(async () => { await api.admin.confirmPickup(p.id, { date, slot, notes: notes || undefined }); return true }))}>
             Guardar y confirmar
           </Button>
         </div>
@@ -786,14 +945,32 @@ function PickupActions({ row, onDone }: { row: PickupRow; onDone: () => void }) 
               {row.packages.flatMap((x) => x.reasons.map((r) => `${x.pkg.code}: ${r}`)).join(' ')} No se puede entregar hasta regularizar.
             </Alert>
           )}
+          {early && (
+            <Alert tone="warning" title="Entrega anticipada">
+              El turno confirmado es el {formatDate(p.confirmedDate)} a las {p.confirmedSlot?.split('-')[0]} (hora de Santiago). Para entregar antes, reprogramá el retiro o registrá
+              abajo la autorización con el motivo. Queda en el historial y en la auditoría.
+            </Alert>
+          )}
           {error && <Alert tone="danger">{error}</Alert>}
           <TextField label="Nombre de quien retira" value={receiver} onChange={(e) => setReceiver(e.target.value)} />
           <TextField label="Documento" value={doc} onChange={(e) => setDoc(e.target.value)} />
+          {early && (
+            <Field label="Autorización de entrega anticipada" required hint={`Motivo y quién autoriza. Mínimo ${MIN_JUSTIFICATION} caracteres.`}>
+              {(id) => <Textarea id={id} value={earlyReason} maxLength={500} onChange={(e) => setEarlyReason(e.target.value)} />}
+            </Field>
+          )}
           <Button
-            disabled={row.blocked}
-            onClick={async () => done(await run(async () => { await api.admin.registerDelivery(p.id, { receiverName: receiver, receiverDocument: doc }); return true }))}
+            disabled={row.blocked || (early && !isJustified(earlyReason))}
+            onClick={async () =>
+              done(
+                await run(async () => {
+                  await api.admin.registerDelivery(p.id, { receiverName: receiver, receiverDocument: doc, earlyDeliveryReason: early ? earlyReason : undefined })
+                  return true
+                }),
+              )
+            }
           >
-            Confirmar entrega
+            {early ? 'Autorizar y entregar' : 'Confirmar entrega'}
           </Button>
         </div>
       </Modal>

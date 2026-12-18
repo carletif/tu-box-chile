@@ -36,7 +36,7 @@ export function Landing() {
         <div className="relative mx-auto grid max-w-6xl gap-10 px-4 py-16 sm:py-24 md:grid-cols-[1.2fr_1fr] md:items-center">
           <div>
             <p className="inline-flex rounded-full bg-white/10 px-3 py-1 text-sm font-medium text-brand-100 ring-1 ring-white/20">
-              Para quienes viajan de Mendoza a Santiago
+              Para quienes viajan de Argentina a Chile
             </p>
             <h1 className="mt-5 text-4xl font-extrabold leading-tight tracking-tight sm:text-5xl">
               Comprá en Chile.

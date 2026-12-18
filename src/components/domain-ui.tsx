@@ -295,7 +295,11 @@ export function PackageSummary({ b, admin }: { b: ReservationBundle; admin?: boo
           ...(pkg.storageStatus === 'entregado' ? ([['Entregado', `${formatDateTime(pkg.deliveredAt)} a ${pkg.deliveredTo}`]] as [string, React.ReactNode][]) : []),
           ...(admin
             ? ([
-                ['Ubicación', b.location?.code ?? 'Sin asignar'],
+                [
+                  'Ubicación',
+                  b.location?.code ?? (pkg.locationException ? <span className="text-amber-700">Sin asignar · excepción: {pkg.locationException}</span> : 'Sin asignar'),
+                ],
+                ...(pkg.photoException ? ([['Foto', <span className="text-amber-700">Sin foto · excepción: {pkg.photoException}</span>]] as [string, React.ReactNode][]) : []),
                 ['EdiPro', pkg.ediproId ?? '—'],
                 ['Observaciones', pkg.notes ?? '—'],
               ] as [string, React.ReactNode][])

@@ -29,7 +29,12 @@ export function AppProvider({ api, children }: { api: TuBoxApi; children: ReactN
       setAuthReady(true)
     })
     reloadSettings()
-    const off = api.onAuthChange((u) => setUser(u ? { ...u } : null))
+    // Al cambiar la sesión se recarga la configuración: hay datos sólo para usuarios con sesión
+    // (cuentas bancarias) o sólo para administración (dirección de envío, capacidad).
+    const off = api.onAuthChange((u) => {
+      setUser(u ? { ...u } : null)
+      reloadSettings()
+    })
     return () => {
       alive = false
       off()

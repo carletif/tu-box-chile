@@ -15,6 +15,7 @@ import {
   AdminReception,
   AdminReservationDetail,
 } from './pages/admin/AdminOps'
+import { AdminUnregistered } from './pages/admin/AdminUnregistered'
 import { ForgotPasswordPage, LoginPage, RegisterPage, ResetPasswordPage } from './pages/auth/AuthPages'
 import {
   NewReservationPage,
@@ -73,6 +74,7 @@ export default function App() {
           <Route index element={<AdminDashboard />} />
           <Route path="pagos" element={<AdminPayments />} />
           <Route path="recepcion" element={<AdminReception />} />
+          <Route path="sin-registro" element={<AdminUnregistered />} />
           <Route path="inventario" element={<AdminInventory />} />
           <Route path="reservas/:id" element={<AdminReservationDetail />} />
           <Route path="etiqueta/:id" element={<AdminLabel />} />

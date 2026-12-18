@@ -29,6 +29,7 @@ import {
   useActionError,
 } from '../../components/ui'
 import { formatDate, formatMoney, isoDateInSantiago, weekdayOf } from '../../domain/format'
+import { availableSlots, pickupDates } from '../../domain/operations'
 import { convertFromClp } from '../../domain/pricing'
 import type { CategoryCode, Currency } from '../../domain/types'
 import { isPhone } from '../../domain/validation'
@@ -443,18 +444,52 @@ export function ReservationDetailPage() {
         </div>
 
         <aside className="space-y-6">
-          {settings && (r.status === 'pago_aprobado' || r.status === 'compra_registrada' || r.status === 'paquete_en_camino') && (
-            <Card>
-              <h2 className="font-bold">Dirección de entrega para tu compra</h2>
-              <p className="mt-2 text-sm text-slate-700">
-                {settings.contact.addressLine}
-                <br />
-                {settings.contact.commune}, {settings.contact.city}
-              </p>
-              <p className="mt-2 text-sm text-slate-600">
-                Como destinatario poné tu nombre seguido de tu código <strong className="font-mono">{r.code}</strong>.
-              </p>
+          {b.shipping ? (
+            <Card as="section" className="ring-2 ring-brand-600">
+              <h2 className="font-bold">Dirección de envío para tu compra</h2>
+              {b.shipping.isPlaceholder && <p className="mt-1 text-xs font-medium text-amber-700">Datos de prueba: la dirección real se configura antes de operar.</p>}
+              <dl className="mt-3 space-y-2 text-sm">
+                <div>
+                  <dt className="text-slate-500">Destinatario</dt>
+                  <dd className="font-semibold">
+                    {b.customer.firstName} {b.customer.lastName} – <span className="font-mono">{r.code}</span>
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-slate-500">Dirección</dt>
+                  <dd>
+                    {b.shipping.addressLine}
+                    <br />
+                    {b.shipping.commune}, {b.shipping.city}, {b.shipping.region}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-slate-500">Teléfono para el despacho</dt>
+                  <dd>{b.shipping.phone}</dd>
+                </div>
+                {b.shipping.reference && (
+                  <div>
+                    <dt className="text-slate-500">Referencia</dt>
+                    <dd>{b.shipping.reference}</dd>
+                  </div>
+                )}
+              </dl>
+              <h3 className="mt-4 text-sm font-bold">Cómo comprar</h3>
+              <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm text-slate-700">
+                {b.shipping.instructions.filter((x) => x.trim()).map((x) => (
+                  <li key={x}>{x}</li>
+                ))}
+              </ol>
             </Card>
+          ) : (
+            ['reserva_creada', 'pago_pendiente', 'pago_en_revision', 'pago_rechazado'].includes(r.status) && (
+              <Card>
+                <h2 className="font-bold">Dirección de envío</h2>
+                <p className="mt-2 text-sm text-slate-600">
+                  Cuando aprobemos el pago de la reserva vas a ver acá la dirección de envío y las instrucciones para comprar.
+                </p>
+              </Card>
+            )
           )}
           <Card>
             <h2 className="mb-4 font-bold">Historial</h2>
@@ -531,15 +566,6 @@ export function PackagesPage() {
   )
 }
 
-function nextDates(n: number, enabledDays: Set<number>, from: Date): string[] {
-  const out: string[] = []
-  const today = isoDateInSantiago(from)
-  for (let i = 1; out.length < n && i < 62; i++) {
-    const d = isoDateInSantiago(new Date(from.getTime() + i * 86_400_000))
-    if (d > today && enabledDays.has(weekdayOf(d))) out.push(d)
-  }
-  return out
-}
 
 const WEEKDAY = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado']
 
@@ -558,9 +584,11 @@ export function PickupsPage() {
   const [bundles, pickups] = all.data
   const inPickup = new Set(pickups.filter((p) => p.pickup.status === 'solicitado' || p.pickup.status === 'confirmado').flatMap((p) => p.pickup.packageIds))
   const available = bundles.filter((b) => b.pkg?.storageStatus === 'en_almacenamiento' && !inPickup.has(b.pkg.id))
-  const enabled = new Set(settings.pickupHours.filter((h) => h.enabled).map((h) => h.weekday))
-  const dates = nextDates(21, enabled, api.now())
-  const slots = date ? settings.pickupHours.find((h) => h.weekday === weekdayOf(date))?.slots ?? [] : []
+  // Hora de Santiago: hoy se ofrece sólo si quedan franjas que todavía no empezaron.
+  const now = api.now()
+  const today = isoDateInSantiago(now)
+  const dates = pickupDates(21, settings.pickupHours, now)
+  const slots = date ? availableSlots(date, settings.pickupHours, now) : []
   const blocked = available.filter((b) => selected.includes(b.pkg!.id) && b.balance?.blocked)
 
   const submit = async (e: FormEvent) => {
@@ -614,6 +642,7 @@ export function PickupsPage() {
                       <option value="">Elegí un día</option>
                       {dates.map((d) => (
                         <option key={d} value={d}>
+                          {d === today ? 'Hoy, ' : ''}
                           {WEEKDAY[weekdayOf(d)]} {formatDate(d)}
                         </option>
                       ))}
@@ -640,7 +669,9 @@ export function PickupsPage() {
               <Button type="submit" disabled={!selected.length || !date || !slot} loading={busy}>
                 Solicitar retiro
               </Button>
-              <p className="text-xs text-slate-500">La solicitud queda pendiente hasta que confirmemos la disponibilidad.</p>
+              <p className="text-xs text-slate-500">
+                Los horarios están en hora de Santiago de Chile. Podés pedir para hoy si todavía quedan horarios por delante. La solicitud queda pendiente hasta que confirmemos la disponibilidad.
+              </p>
             </form>
           )}
         </Card>

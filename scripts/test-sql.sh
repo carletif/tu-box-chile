@@ -16,4 +16,7 @@ PSQL=("${RUNAS[@]}" "$PGBIN/psql" -h "$TMP" -p "$PORT" -U postgres -d postgres -
 cat "$ROOT/tests/sql/00_supabase_stub.sql" | "${PSQL[@]}"
 for f in "$ROOT"/supabase/migrations/*.sql; do echo "→ migración $(basename "$f")"; cat "$f" | "${PSQL[@]}"; done
 if [ "${1:-}" = "--seed" ]; then cat "$ROOT/supabase/seed.sql" | "${PSQL[@]}"; echo "→ seed aplicado"; fi
-cat "$ROOT/tests/sql/10_flows_and_rls.sql" | "${PSQL[@]}" 2>&1 | grep -E 'OK|FALLO|ERROR|PASARON|DETAIL|CONTEXT|LINE' | sed 's/^psql:<stdin>:[0-9]*: //'
+for t in "$ROOT"/tests/sql/[1-9]*.sql; do
+  echo "→ pruebas $(basename "$t")"
+  cat "$t" | "${PSQL[@]}" 2>&1 | grep -E 'OK|FALLO|ERROR|PASARON|DETAIL|CONTEXT|LINE' | sed 's/^psql:<stdin>:[0-9]*: //'
+done

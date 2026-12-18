@@ -42,6 +42,22 @@ export interface PickupHours {
   slots: string[] // "10:00-11:00"
 }
 
+/** Dirección e instrucciones de envío para las tiendas. Sólo se muestran al cliente con el pago aprobado. */
+export interface ShippingInfo {
+  addressLine: string
+  commune: string
+  city: string
+  region: string
+  /** Teléfono de contacto para el despacho (formato libre). */
+  phone: string
+  /** Referencia para el repartidor (piso, oficina, horario de recepción…). */
+  reference: string
+  /** Pasos para comprar, en orden. */
+  instructions: string[]
+  /** Marcado `true` mientras los datos sean ficticios de demostración. */
+  isPlaceholder: boolean
+}
+
 export interface Settings {
   categories: ServiceCategory[]
   limits: GeneralLimits
@@ -55,6 +71,8 @@ export interface Settings {
   /** Días de anticipación para avisar el vencimiento. */
   expiryNoticeDays: number
   warehouseCapacityLiters: number
+  /** Sólo visible para administración (el cliente la recibe en su reserva al aprobarse el pago). */
+  shipping?: ShippingInfo
   contact: {
     whatsapp: string // formato internacional sin +, ej. 56900000000
     email: string
@@ -184,7 +202,11 @@ export interface Package {
   contractedCategory: CategoryCode
   actualCategory: CategoryCode | null // null si fue rechazado por exceder límites
   photoFileId?: string
+  /** Motivo justificado por el que se admitió sin foto exterior. */
+  photoException?: string
   locationId?: string
+  /** Motivo justificado por el que se admitió sin ubicación física. */
+  locationException?: string
   notes?: string
   storageStatus: StorageStatus
   rejectionReasons?: string[]
@@ -233,6 +255,38 @@ export interface PickupRequest {
   deliveredAt?: string
   receiverName?: string
   receiverDocument?: string
+  /** Autorización administrativa registrada para entregar antes del turno confirmado. */
+  earlyDeliveryReason?: string
+  earlyDeliveryAuthorizedBy?: string
+}
+
+export type UnregisteredStatus = 'pendiente' | 'asignado' | 'devuelto' | 'descartado'
+
+/** Paquete que llegó a bodega sin una reserva identificable. */
+export interface UnregisteredPackage {
+  id: string
+  code: string // SRG-XXXXXX
+  ediproId?: string
+  trackingNumber?: string
+  sender?: string
+  labelName: string
+  description?: string
+  receivedAt: string
+  weightKg: number
+  lengthCm: number
+  widthCm: number
+  heightCm: number
+  volumeLiters: number
+  photoFileId?: string
+  photoException?: string
+  locationId?: string
+  locationException?: string
+  notes?: string
+  status: UnregisteredStatus
+  resolvedAt?: string
+  resolutionNotes?: string
+  reservationId?: string
+  packageId?: string
 }
 
 export type NotificationType =

@@ -45,7 +45,7 @@ async function approvedReservation(email = 'ana@test.com', category: 'CHICO' | '
   const pay = (await api.getReservation(r.id)).payments[0]
   await api.uploadReceipt(pay.id, pdf(), 'comprobante.pdf')
   await asAdmin()
-  await api.admin.reviewPayment(pay.id, { approve: true })
+  await api.admin.reviewPayment(pay.id, { approve: true, receivedAmount: pay.amount })
   await api.signIn(email, PW)
   return { me, r, pay }
 }
@@ -206,7 +206,8 @@ describe('compra y recepción', () => {
     await api.signIn('ana@test.com', PW)
     await api.uploadReceipt(res.differencePayment!.id, pdf(), 'dif.pdf')
     await asAdmin()
-    await api.admin.reviewPayment(res.differencePayment!.id, { approve: true })
+    await api.admin.reviewPayment(res.differencePayment!.id, { approve: true, receivedAmount: res.differencePayment!.amount })
+    clock = new Date('2026-12-12T14:00:00Z') // 11:00 en Santiago, dentro del turno
     await api.admin.registerDelivery(pk.id, { receiverName: 'Ana Prueba', receiverDocument: '30111222' })
     await api.signIn('ana@test.com', PW)
     const done = await api.getReservation(r.id)
@@ -257,7 +258,7 @@ describe('renovaciones y vencimientos', () => {
     await expectError(api.requestRenewal(pkg.id, 'CLP'), 'conflict') // ya hay una pendiente
     await api.uploadReceipt(pay.id, pdf(), 'renov.pdf')
     await asAdmin()
-    await api.admin.reviewPayment(pay.id, { approve: true })
+    await api.admin.reviewPayment(pay.id, { approve: true, receivedAmount: pay.amount })
     await api.signIn('ana@test.com', PW)
     b = await api.getReservation(r.id)
     expect(b.periods.map((p) => p.status)).toEqual(['pagado', 'pagado'])
@@ -276,7 +277,7 @@ describe('renovaciones y vencimientos', () => {
       const pay = await api.requestRenewal(pkg.id, 'CLP')
       await api.uploadReceipt(pay.id, pdf(), 'r.pdf')
       await asAdmin()
-      await api.admin.reviewPayment(pay.id, { approve: true })
+      await api.admin.reviewPayment(pay.id, { approve: true, receivedAmount: pay.amount })
     }
     await api.signIn('ana@test.com', PW)
     const b = await api.getReservation(r.id)
@@ -291,7 +292,7 @@ describe('retiros', () => {
     const { r } = await approvedReservation()
     const { pkg } = await receive(r.id)
     await api.signIn('ana@test.com', PW)
-    await expectError(api.createPickupRequest({ packageIds: [pkg.id], date: '2026-12-10', slot: '10:00-11:00' }), 'validation') // hoy
+    await expectError(api.createPickupRequest({ packageIds: [pkg.id], date: '2026-12-10', slot: '10:00-11:00' }), 'validation') // hoy, franja ya pasada (son las 12:00 en Santiago)
     await expectError(api.createPickupRequest({ packageIds: [pkg.id], date: '2026-12-12', slot: '03:00-04:00' }), 'validation')
     const pk = await api.createPickupRequest({ packageIds: [pkg.id], date: '2026-12-12', slot: '10:00-11:00' })
     expect((await api.getReservation(r.id)).overall).toBe('retiro_solicitado')
@@ -305,6 +306,7 @@ describe('retiros', () => {
     await api.signIn('ana@test.com', PW)
     expect((await api.getReservation(r.id)).overall).toBe('retiro_confirmado')
     await asAdmin()
+    clock = new Date('2026-12-13T14:30:00Z') // 11:30 en Santiago: turno 11:00-12:00
     await api.admin.registerDelivery(pk.id, { receiverName: 'Ana Prueba', receiverDocument: '30111222' })
     const notes = await api.admin.listNotifications()
     expect(notes.map((n) => n.type)).toEqual(expect.arrayContaining(['retiro_confirmado', 'paquete_entregado']))
@@ -478,6 +480,7 @@ describe('casos extremos (fase 2)', () => {
     const pk = await api.createPickupRequest({ packageIds: [pkg.id], date: '2026-12-14', slot: '10:00-11:00' })
     await asAdmin()
     await api.admin.confirmPickup(pk.id, {})
+    clock = new Date('2026-12-14T14:00:00Z')
     await api.admin.registerDelivery(pk.id, { receiverName: 'Ana', receiverDocument: '30111222' })
     await expectError(api.admin.registerDelivery(pk.id, { receiverName: 'Ana', receiverDocument: '30111222' }), 'conflict')
     await expectError(api.admin.confirmPickup(pk.id, {}), 'conflict')

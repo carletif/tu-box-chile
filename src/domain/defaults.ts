@@ -1,4 +1,4 @@
-import type { PickupHours, ServiceCategory, Settings } from './types'
+import type { PickupHours, ServiceCategory, Settings, ShippingInfo } from './types'
 
 export const DEFAULT_CATEGORIES: ServiceCategory[] = [
   {
@@ -38,6 +38,26 @@ export const DEFAULT_PICKUP_HOURS: PickupHours[] = [0, 1, 2, 3, 4, 5, 6].map((we
   slots: weekday === 0 ? ['11:00-12:00', '12:00-13:00'] : SLOTS,
 }))
 
+export function defaultShipping(): ShippingInfo {
+  return {
+    addressLine: 'Av. de Ejemplo 1234, oficina 56 (dato de prueba)',
+    commune: 'Las Condes',
+    city: 'Santiago',
+    region: 'Región Metropolitana',
+    phone: '+56 9 0000 0000',
+    reference: 'Recepción de lunes a sábado de 9:00 a 18:00 (dato de prueba).',
+    instructions: [
+      'En la tienda elegí despacho a domicilio (no retiro en tienda) y usá la dirección de envío de arriba.',
+      'Como destinatario escribí tu nombre y apellido seguidos de tu código de reserva.',
+      'Como teléfono de contacto para el despacho usá el nuestro.',
+      'Comprá un solo paquete por reserva: si comprás en varias tiendas, hacé una reserva por cada paquete.',
+      'Respetá los límites: hasta 25 kg, ningún lado mayor a 100 cm y largo + ancho + alto hasta 200 cm.',
+      'Después de comprar, cargá en Mi Box la factura o boleta y el número de seguimiento.',
+    ],
+    isPlaceholder: true,
+  }
+}
+
 export function defaultSettings(now = new Date()): Settings {
   return {
     categories: DEFAULT_CATEGORIES.map((c) => ({ ...c })),
@@ -71,6 +91,7 @@ export function defaultSettings(now = new Date()): Settings {
     pickupHours: DEFAULT_PICKUP_HOURS.map((h) => ({ ...h, slots: [...h.slots] })),
     expiryNoticeDays: 5,
     warehouseCapacityLiters: 6000,
+    shipping: defaultShipping(),
     contact: {
       whatsapp: '56900000000',
       email: 'hola@ejemplo.cl',

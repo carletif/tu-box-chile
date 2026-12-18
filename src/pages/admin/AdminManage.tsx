@@ -1,8 +1,8 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useApp, useAsync } from '../../app/context'
 import { CATEGORY_NAME, CONCEPT_LABEL, OverallBadge, PaymentBadge, PickupBadge } from '../../components/domain-ui'
-import { Alert, Badge, Button, Card, DataList, EmptyState, Input, Loading, PageHeader, Select, TextField, useActionError } from '../../components/ui'
+import { Alert, Badge, Button, Card, DataList, EmptyState, Field, Input, Loading, PageHeader, Select, Textarea, TextField, useActionError } from '../../components/ui'
 import { formatDate, formatDateTime, formatMoney } from '../../domain/format'
 import { NOTIFICATION_LABEL, whatsappLink } from '../../domain/notifications'
 import type { NotificationStatus, Settings } from '../../domain/types'
@@ -211,6 +211,11 @@ export function AdminNotifications() {
 export function AdminSettings() {
   const { api, settings, reloadSettings } = useApp()
   const [draft, setDraft] = useState<Settings | null>(settings ? structuredClone(settings) : null)
+  // La configuración se recarga al iniciar sesión: completa lo que sólo ve administración.
+  useEffect(() => {
+    if (settings && (!draft || (!draft.shipping && settings.shipping))) setDraft(structuredClone(settings))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settings])
   const [saved, setSaved] = useState(false)
   const [busy, setBusy] = useState(false)
   const { error, run } = useActionError()
@@ -291,6 +296,38 @@ export function AdminSettings() {
             <TextField label="Dirección" value={draft.contact.addressLine} onChange={(e) => upd((s) => (s.contact.addressLine = e.target.value))} />
             <TextField label="Comuna" value={draft.contact.commune} onChange={(e) => upd((s) => (s.contact.commune = e.target.value))} />
           </div>
+        </Card>
+        <Card as="section">
+          <h2 className="mb-1 font-bold">Dirección de envío para las tiendas</h2>
+          <p className="mb-4 text-sm text-slate-600">El cliente la ve recién cuando se aprueba el pago de su reserva, junto con las instrucciones.</p>
+          {draft.shipping ? (
+            <div className="space-y-3">
+              <TextField label="Calle y número" value={draft.shipping.addressLine} onChange={(e) => upd((s) => (s.shipping!.addressLine = e.target.value))} />
+              <div className="grid gap-3 sm:grid-cols-3">
+                <TextField label="Comuna" value={draft.shipping.commune} onChange={(e) => upd((s) => (s.shipping!.commune = e.target.value))} />
+                <TextField label="Ciudad" value={draft.shipping.city} onChange={(e) => upd((s) => (s.shipping!.city = e.target.value))} />
+                <TextField label="Región" value={draft.shipping.region} onChange={(e) => upd((s) => (s.shipping!.region = e.target.value))} />
+              </div>
+              <TextField label="Teléfono para el despacho" value={draft.shipping.phone} onChange={(e) => upd((s) => (s.shipping!.phone = e.target.value))} />
+              <TextField label="Referencia para el repartidor" value={draft.shipping.reference} onChange={(e) => upd((s) => (s.shipping!.reference = e.target.value))} />
+              <Field label="Instrucciones de compra" hint="Una por línea, en orden.">
+                {(id) => (
+                  <Textarea
+                    id={id}
+                    rows={6}
+                    value={draft.shipping!.instructions.join('\n')}
+                    onChange={(e) => upd((s) => (s.shipping!.instructions = e.target.value.split('\n')))}
+                  />
+                )}
+              </Field>
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={draft.shipping.isPlaceholder} onChange={(e) => upd((s) => (s.shipping!.isPlaceholder = e.target.checked))} />
+                Son datos de prueba (se avisa al cliente)
+              </label>
+            </div>
+          ) : (
+            <p className="text-sm text-slate-500">Cargando…</p>
+          )}
         </Card>
         <Card as="section" className="lg:col-span-2">
           <h2 className="mb-4 font-bold">Datos bancarios</h2>

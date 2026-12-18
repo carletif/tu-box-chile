@@ -8,7 +8,8 @@ import { seedDemo } from '../services/demo/seed'
  * - VITE_DATA_MODE=supabase + VITE_SUPABASE_URL + VITE_SUPABASE_ANON_KEY → Supabase.
  * - En cualquier otro caso → modo demostración local con datos ficticios.
  */
-const SEED_FLAG = 'tubox-demo-seed-complete-v1'
+// v2: datos de ejemplo con las correcciones de la auditoría (foto, EdiPro, sin registro).
+const SEED_FLAG = 'tubox-demo-seed-complete-v2'
 
 export async function createApi(): Promise<TuBoxApi> {
   // Se lee import.meta.env.VITE_* directamente para que Vite reemplace los valores en

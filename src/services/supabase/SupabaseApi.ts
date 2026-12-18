@@ -9,6 +9,7 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { defaultSettings } from '../../domain/defaults'
 import { formatDate, formatMoney } from '../../domain/format'
 import { renderTemplate, type TemplateVars } from '../../domain/notifications'
+import { capacityUsage, RESERVATION_HOLDS_SPACE, reserveLiters } from '../../domain/operations'
 import { maxPeriods, validateSettings } from '../../domain/pricing'
 import { daysRemaining, deriveOverallStatus, packageBalance, paidUntil } from '../../domain/storage'
 import type {
@@ -27,6 +28,7 @@ import type {
   Settings,
   StorageLocation,
   StoragePeriod,
+  UnregisteredPackage,
 } from '../../domain/types'
 import { validateUpload } from '../../domain/validation'
 import {
@@ -39,6 +41,7 @@ import {
   type PickupRow,
   type ReservationBundle,
   type TuBoxApi,
+  type UnregisteredInput,
 } from '../api'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -131,7 +134,9 @@ const mapPackage = (r: Row): Package => ({
   contractedCategory: r.contracted_category,
   actualCategory: r.actual_category,
   photoFileId: r.photo_path ? fileId('package-photos', r.photo_path) : undefined,
+  photoException: r.photo_exception ?? undefined,
   locationId: r.location_id ?? undefined,
+  locationException: r.location_exception ?? undefined,
   notes: r.notes ?? undefined,
   storageStatus: r.storage_status,
   rejectionReasons: r.rejection_reasons ?? undefined,
@@ -173,6 +178,33 @@ const mapPickup = (r: Row, links: Row[]): PickupRequest => ({
   deliveredAt: r.delivered_at ?? undefined,
   receiverName: r.receiver_name ?? undefined,
   receiverDocument: r.receiver_document ?? undefined,
+  earlyDeliveryReason: r.early_delivery_reason ?? undefined,
+  earlyDeliveryAuthorizedBy: r.early_delivery_by ?? undefined,
+})
+const mapUnregistered = (r: Row): UnregisteredPackage => ({
+  id: r.id,
+  code: r.code,
+  ediproId: r.edipro_id ?? undefined,
+  trackingNumber: r.tracking_number ?? undefined,
+  sender: r.sender ?? undefined,
+  labelName: r.label_name,
+  description: r.description ?? undefined,
+  receivedAt: r.received_at,
+  weightKg: Number(r.weight_kg),
+  lengthCm: Number(r.length_cm),
+  widthCm: Number(r.width_cm),
+  heightCm: Number(r.height_cm),
+  volumeLiters: Number(r.volume_liters),
+  photoFileId: r.photo_path ? fileId('package-photos', r.photo_path) : undefined,
+  photoException: r.photo_exception ?? undefined,
+  locationId: r.location_id ?? undefined,
+  locationException: r.location_exception ?? undefined,
+  notes: r.notes ?? undefined,
+  status: r.status,
+  resolvedAt: r.resolved_at ?? undefined,
+  resolutionNotes: r.resolution_notes ?? undefined,
+  reservationId: r.reservation_id ?? undefined,
+  packageId: r.package_id ?? undefined,
 })
 const mapEvent = (r: Row): PackageEvent => ({
   id: r.id,
@@ -367,6 +399,8 @@ export class SupabaseApi implements TuBoxApi {
       contact: kv.contact ?? d.contact,
       bankAccounts: kv.bank_accounts ?? [],
       warehouseCapacityLiters: kv.warehouse?.capacityLiters ?? d.warehouseCapacityLiters,
+      // Sólo administración puede leerla (RLS); el cliente la recibe con get_shipping_info.
+      shipping: kv.shipping ?? undefined,
     }
   }
 
@@ -487,6 +521,8 @@ export class SupabaseApi implements TuBoxApi {
     await this.uid()
     const b = this.bundles(await this.snapshot({ reservationIds: [id] }))[0]
     if (!b) throw new ApiError('not_found', 'Reserva no encontrada.')
+    if (['pago_aprobado', 'compra_registrada', 'paquete_en_camino'].includes(b.reservation.status))
+      b.shipping = await this.rpc('get_shipping_info', { p_reservation: id })
     return b
   }
   async cancelReservation(id: string) {
@@ -560,9 +596,14 @@ export class SupabaseApi implements TuBoxApi {
       const b = this.bundles(s)
       const now = this.now()
       const stored = b.filter((x) => x.pkg?.storageStatus === 'en_almacenamiento')
+      const pendingUnreg = await this.q<Row[]>(this.sb.from('unregistered_packages').select('volume_liters').eq('status', 'pendiente'))
+      const reserved = b
+        .filter((x) => RESERVATION_HOLDS_SPACE.includes(x.reservation.status) && !(x.pkg && x.pkg.storageStatus !== 'rechazado'))
+        .reduce((a, x) => a + reserveLiters(x.reservation.categoryCode, x.reservation.tariff.categories, x.reservation.tariff.limits), 0)
       const approved = s.payments.map(mapPayment).filter((p) => p.status === 'aprobado')
       const month = now.toISOString().slice(0, 7)
-      const occupied = stored.reduce((a, x) => a + (x.pkg?.volumeLiters ?? 0), 0)
+      const occupied = stored.reduce((a, x) => a + (x.pkg?.volumeLiters ?? 0), 0) + pendingUnreg.reduce((a, u) => a + Number(u.volume_liters), 0)
+      const usage = capacityUsage(occupied, reserved, settings.warehouseCapacityLiters)
       const rows = this.pickupRows(s, b)
       const received: Record<Currency, number> = { CLP: 0, ARS: 0 }
       approved.forEach((p) => (received[p.currency] += p.receivedAmount ?? p.amount))
@@ -578,8 +619,10 @@ export class SupabaseApi implements TuBoxApi {
         receivedByCurrency: received,
         pendingBalanceClp: s.payments.filter((p) => p.concept !== 'reserva' && ['pendiente', 'en_revision', 'rechazado'].includes(p.status)).reduce((a, p) => a + p.amount_clp, 0),
         occupiedLiters: Math.round(occupied),
+        reservedLiters: Math.round(usage.reservedLiters),
+        committedLiters: Math.round(usage.committedLiters),
         capacityLiters: settings.warehouseCapacityLiters,
-        occupancyPct: Math.round((occupied / settings.warehouseCapacityLiters) * 1000) / 10,
+        occupancyPct: Math.round((usage.committedLiters / settings.warehouseCapacityLiters) * 1000) / 10,
         notificationsPending: notifs.length,
       }
       return stats
@@ -643,6 +686,8 @@ export class SupabaseApi implements TuBoxApi {
         p_notes: input.notes ?? null,
         p_received_at: input.receivedAt ?? null,
         p_photo_path: path,
+        p_photo_exception: input.photoException ?? null,
+        p_location_exception: input.locationException ?? null,
       })
       const pkg = mapPackage(row)
       const after = await this.getReservation(input.reservationId)
@@ -669,12 +714,13 @@ export class SupabaseApi implements TuBoxApi {
       await this.rpc('admin_move_package', { p_package: packageId, p_location: locationId })
     },
     listLocations: async () => {
-      const [locs, pkgs] = await Promise.all([
+      const [locs, pkgs, unreg] = await Promise.all([
         this.q<Row[]>(this.sb.from('storage_locations').select('*').order('code')),
         this.q<Row[]>(this.sb.from('packages').select('location_id,volume_liters').eq('storage_status', 'en_almacenamiento')),
+        this.q<Row[]>(this.sb.from('unregistered_packages').select('location_id,volume_liters').eq('status', 'pendiente')),
       ])
       return locs.map((l) => {
-        const mine = pkgs.filter((p) => p.location_id === l.id)
+        const mine = [...pkgs, ...unreg].filter((p) => p.location_id === l.id)
         return { ...mapLocation(l), packages: mine.length, usedLiters: Math.round(mine.reduce((a, p) => a + Number(p.volume_liters), 0)) }
       })
     },
@@ -691,7 +737,64 @@ export class SupabaseApi implements TuBoxApi {
       await this.rpc('admin_reject_pickup', { p_id: id, p_notes: notes })
     },
     registerDelivery: async (id, input) => {
-      await this.rpc('admin_register_delivery', { p_id: id, p_receiver: input.receiverName, p_document: input.receiverDocument })
+      await this.rpc('admin_register_delivery', {
+        p_id: id,
+        p_receiver: input.receiverName,
+        p_document: input.receiverDocument,
+        p_early_reason: input.earlyDeliveryReason ?? null,
+      })
+    },
+    setPackagePhoto: async (packageId, photo) => {
+      const k = await this.q<Row>(this.sb.from('packages').select('customer_id').eq('id', packageId).single())
+      const path = await this.upload('package-photos', k.customer_id, photo.file, photo.name)
+      await this.rpc('admin_set_package_photo', { p_package: packageId, p_path: path })
+    },
+    listUnregistered: async (status = 'pendiente') => {
+      let q = this.sb.from('unregistered_packages').select('*').order('received_at')
+      if (status !== 'todos') q = q.eq('status', status)
+      return (await this.q<Row[]>(q)).map(mapUnregistered)
+    },
+    registerUnregistered: async (input: UnregisteredInput, photo) => {
+      const path = photo ? await this.upload('package-photos', 'sin-registro', photo.file, photo.name) : null
+      const row = await this.rpc<Row>('admin_register_unregistered', {
+        p_label_name: input.labelName,
+        p_weight: input.weightKg,
+        p_l: input.lengthCm,
+        p_w: input.widthCm,
+        p_h: input.heightCm,
+        p_edipro: input.ediproId ?? null,
+        p_tracking: input.trackingNumber ?? null,
+        p_sender: input.sender ?? null,
+        p_description: input.description ?? null,
+        p_received_at: input.receivedAt ?? null,
+        p_location: input.locationId ?? null,
+        p_notes: input.notes ?? null,
+        p_photo_path: path,
+        p_photo_exception: input.photoException ?? null,
+        p_location_exception: input.locationException ?? null,
+      })
+      return mapUnregistered(row)
+    },
+    assignUnregistered: async (id, reservationId) => {
+      const [u, r] = await Promise.all([
+        this.q<Row>(this.sb.from('unregistered_packages').select('*').eq('id', id).single()),
+        this.q<Row>(this.sb.from('reservations').select('customer_id').eq('id', reservationId).single()),
+      ])
+      // La foto se copia a la carpeta del cliente para que pueda verla con su propia sesión.
+      let path: string | null = null
+      if (u.photo_path) {
+        const ext = String(u.photo_path).split('.').pop() ?? 'jpg'
+        path = `${r.customer_id}/${crypto.randomUUID()}.${ext}`
+        const { error } = await this.sb.storage.from('package-photos').copy(u.photo_path, path)
+        if (error) throw new ApiError('validation', `No se pudo copiar la foto: ${error.message}`)
+      }
+      const row = await this.rpc<Row>('admin_assign_unregistered', { p_id: id, p_reservation: reservationId, p_photo_path: path })
+      const pkg = mapPackage(row)
+      const after = await this.getReservation(reservationId)
+      return { pkg, admitted: pkg.storageStatus !== 'rechazado', differencePayment: after.payments.find((p) => p.concept === 'diferencia_categoria' && p.packageId === pkg.id) }
+    },
+    closeUnregistered: async (id, input) => {
+      await this.rpc('admin_close_unregistered', { p_id: id, p_status: input.status, p_notes: input.notes })
     },
     listNotifications: async (status = 'pendiente') => {
       let q = this.sb.from('notifications').select('*').order('created_at', { ascending: false })
@@ -741,6 +844,7 @@ export class SupabaseApi implements TuBoxApi {
         { key: 'contact', value: next.contact, visibility: 'public' },
         { key: 'bank_accounts', value: next.bankAccounts, visibility: 'authenticated' },
         { key: 'warehouse', value: { capacityLiters: next.warehouseCapacityLiters }, visibility: 'admin' },
+        ...(next.shipping ? [{ key: 'shipping', value: next.shipping, visibility: 'admin' }] : []),
       ]
       await this.q(this.sb.from('settings').upsert(rows).select())
       return this.getSettings()

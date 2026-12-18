@@ -107,7 +107,7 @@ export async function seedDemo(api: DemoApi, setClock: (d: Date | null) => void)
     await api.uploadReceipt(b.payments[0].id, pdf(`Comprobante ficticio ${b.reservation.code}`), `transferencia-${b.reservation.code}.pdf`)
     if (approve) {
       asAdmin()
-      await api.admin.reviewPayment(b.payments[0].id, { approve: true, notes: 'Transferencia verificada (demo)' })
+      await api.admin.reviewPayment(b.payments[0].id, { approve: true, notes: 'Transferencia verificada (demo)', receivedAmount: b.payments[0].amount })
     }
   }
   async function purchase(resId: string, at: number, store: string, desc: string, value: number, transit = true) {
@@ -121,12 +121,23 @@ export async function seedDemo(api: DemoApi, setClock: (d: Date | null) => void)
     )
     if (transit) await api.markInTransit(resId)
   }
+  let edipro = 10_000
   async function receive(resId: string, at: number, m: [number, number, number, number], loc: number, hue: number) {
     setClock(daysAgo(at))
     asAdmin()
-    const r = await api.admin.receivePackage({ reservationId: resId, weightKg: m[0], lengthCm: m[1], widthCm: m[2], heightCm: m[3], locationId: locs[loc].id })
-    // Foto de ejemplo (SVG) cargada directamente: en la app real se sube JPG/PNG/WEBP.
+    // La foto de ejemplo es SVG (la app real exige JPG/PNG/WEBP): se registra con excepción y se reemplaza enseguida.
+    const r = await api.admin.receivePackage({
+      reservationId: resId,
+      weightKg: m[0],
+      lengthCm: m[1],
+      widthCm: m[2],
+      heightCm: m[3],
+      locationId: locs[loc].id,
+      ediproId: `EDP-${++edipro}`,
+      photoException: 'Foto de ejemplo cargada por la demo',
+    })
     r.pkg.photoFileId = await api.putSeedFile(r.pkg.customerId, photoSvg(r.pkg.code, hue), `${r.pkg.code}.svg`)
+    r.pkg.photoException = undefined
     return r
   }
 
@@ -191,7 +202,7 @@ export async function seedDemo(api: DemoApi, setClock: (d: Date | null) => void)
   const pk = await api.createPickupRequest({ packageIds: [c2pkg.pkg.id], date: carlaDate, slot: slotFor(carlaDate, '16:00-17:00') })
   asAdmin()
   await api.admin.confirmPickup(pk.id, {})
-  setClock(daysAgo(47))
+  setClock(daysAgo(46)) // el día siguiente al turno: no es una entrega anticipada
   await api.admin.registerDelivery(pk.id, { receiverName: 'Carla Pérez', receiverDocument: 'DNI 00.000.003' })
 
   // Ana confirma retiro de su primer paquete.
@@ -201,6 +212,27 @@ export async function seedDemo(api: DemoApi, setClock: (d: Date | null) => void)
   const pkA = await api.createPickupRequest({ packageIds: [a1b.pkg!.id], date: future(4), slot: slotFor(future(4), '10:00-11:00') })
   asAdmin()
   await api.admin.confirmPickup(pkA.id, {})
+
+  // Paquete que llegó sin registro previo: coincide por seguimiento con la compra de Bruno.
+  setClock(daysAgo(1))
+  asAdmin()
+  const b2b = await api.getReservation(b2.id)
+  const unreg = await api.admin.registerUnregistered({
+    labelName: 'B. DIAZ',
+    sender: 'Mercado Libre Chile',
+    trackingNumber: b2b.purchase?.trackingNumber,
+    ediproId: 'EDP-20001',
+    description: 'Caja chica, etiqueta sin código de reserva',
+    weightKg: 0.6,
+    lengthCm: 20,
+    widthCm: 15,
+    heightCm: 10,
+    locationId: locs[4].id,
+    photoException: 'Foto de ejemplo cargada por la demo',
+  })
+  const unregRow = api.rawDb.unregistered.find((u) => u.id === unreg.id)!
+  unregRow.photoFileId = await api.putSeedFile(admin.id, photoSvg(unreg.code, 300), `${unreg.code}.svg`)
+  unregRow.photoException = undefined
 
   // Marcar como enviadas las notificaciones viejas para que la cola muestre sólo lo reciente.
   const cutoff = new Date(now - 5 * 86_400_000).toISOString()

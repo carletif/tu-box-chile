@@ -2,9 +2,21 @@
 // Replica en el navegador las reglas de acceso que en Supabase aplican las políticas RLS:
 // un cliente sólo accede a sus propios datos y las operaciones administrativas exigen rol admin.
 
-import { defaultSettings } from '../../domain/defaults'
-import { formatDate, formatMoney, isoDateInSantiago, weekdayOf } from '../../domain/format'
+import { defaultSettings, defaultShipping } from '../../domain/defaults'
+import { formatDate, formatMoney, isoDateInSantiago } from '../../domain/format'
 import { renderTemplate, type TemplateVars } from '../../domain/notifications'
+import {
+  capacityUsage,
+  ediproProblem,
+  isEarlyDelivery,
+  isJustified,
+  MIN_JUSTIFICATION,
+  normalizeEdipro,
+  paymentShortfall,
+  pickupSlotProblem,
+  RESERVATION_HOLDS_SPACE,
+  reserveLiters,
+} from '../../domain/operations'
 import {
   categoryDifferenceClp,
   classifyPackage,
@@ -42,6 +54,7 @@ import type {
   Settings,
   StorageLocation,
   StoragePeriod,
+  UnregisteredPackage,
 } from '../../domain/types'
 import {
   isEmail,
@@ -65,6 +78,7 @@ import {
   type ReservationBundle,
   type SignUpInput,
   type TuBoxApi,
+  type UnregisteredInput,
 } from '../api'
 import type { Persistence, StoredFile } from './persistence'
 
@@ -88,6 +102,7 @@ export interface DemoDb {
   periods: StoragePeriod[]
   locations: StorageLocation[]
   pickups: PickupRequest[]
+  unregistered: UnregisteredPackage[]
   notifications: NotificationItem[]
   events: PackageEvent[]
   audit: AuditLog[]
@@ -143,6 +158,7 @@ function emptyDb(now: Date): DemoDb {
     periods: [],
     locations: [],
     pickups: [],
+    unregistered: [],
     notifications: [],
     events: [],
     audit: [],
@@ -171,6 +187,9 @@ export class DemoApi implements TuBoxApi {
     this.baseClock = opts.clock ?? (() => new Date())
     const raw = this.p.loadDb()
     this.db = raw ? (JSON.parse(raw) as DemoDb) : emptyDb(this.baseClock())
+    // Bases guardadas por versiones anteriores de la demo.
+    this.db.unregistered ??= []
+    this.db.settings.shipping ??= defaultShipping()
     this.userId = this.p.loadSession()
     if (this.userId && !this.db.profiles.some((x) => x.id === this.userId)) this.userId = null
   }
@@ -296,6 +315,149 @@ export class DemoApi implements TuBoxApi {
       ?? this.db.packages.filter((p) => p.reservationId === reservationId).at(-1)
   }
 
+  /** Litros en bodega y comprometidos por reservas activas sin paquete. */
+  private capacity(excludeReservationId?: string) {
+    const s = this.db.settings
+    const stored = this.db.packages.filter((p) => p.storageStatus === 'en_almacenamiento').reduce((a, p) => a + p.volumeLiters, 0)
+    const pending = this.db.unregistered.filter((u) => u.status === 'pendiente').reduce((a, u) => a + u.volumeLiters, 0)
+    const reserved = this.db.reservations
+      .filter((r) => r.id !== excludeReservationId && RESERVATION_HOLDS_SPACE.includes(r.status))
+      .filter((r) => !this.db.packages.some((p) => p.reservationId === r.id && p.storageStatus !== 'rechazado'))
+      .reduce((a, r) => a + reserveLiters(r.categoryCode, r.tariff.categories, r.tariff.limits), 0)
+    return capacityUsage(stored + pending, reserved, s.warehouseCapacityLiters)
+  }
+
+  private locationUsedLiters(locationId: string): number {
+    return (
+      this.db.packages.filter((p) => p.locationId === locationId && p.storageStatus === 'en_almacenamiento').reduce((a, p) => a + p.volumeLiters, 0) +
+      this.db.unregistered.filter((u) => u.locationId === locationId && u.status === 'pendiente').reduce((a, u) => a + u.volumeLiters, 0)
+    )
+  }
+
+  /** Valida ubicación (activa y con lugar) o la excepción justificada. Devuelve la ubicación elegida. */
+  private checkPlacement(volumeLiters: number, locationId: string | undefined, locationException: string | undefined): StorageLocation | undefined {
+    if (!locationId) {
+      if (!isJustified(locationException))
+        throw new ApiError('validation', `Asigná la ubicación física del paquete o justificá por qué no se puede (mínimo ${MIN_JUSTIFICATION} caracteres).`)
+      return undefined
+    }
+    const loc = this.db.locations.find((l) => l.id === locationId && l.active)
+    if (!loc) throw new ApiError('validation', 'Ubicación inválida.')
+    if (this.locationUsedLiters(loc.id) + volumeLiters > loc.capacityLiters)
+      throw new ApiError('conflict', `La ubicación ${loc.code} no tiene lugar para ${volumeLiters} L. Elegí otra ubicación.`)
+    return loc
+  }
+
+  private checkWarehouseRoom(volumeLiters: number, excludeReservationId?: string) {
+    const c = this.capacity(excludeReservationId)
+    if (c.storedLiters + volumeLiters > c.capacityLiters)
+      throw new ApiError('conflict', `La bodega no tiene lugar para ${volumeLiters} L (ocupados ${Math.round(c.storedLiters)} de ${c.capacityLiters} L).`)
+  }
+
+  private checkEdipro(raw: string | undefined, ignore?: { unregisteredId?: string }): string | undefined {
+    const id = normalizeEdipro(raw)
+    const problem = ediproProblem(id)
+    if (problem) throw new ApiError('validation', problem)
+    if (!id) return undefined
+    const dupPkg = this.db.packages.find((p) => p.ediproId?.toUpperCase() === id)
+    const dupUnreg = this.db.unregistered.find((u) => u.id !== ignore?.unregisteredId && u.status === 'pendiente' && u.ediproId === id)
+    if (dupPkg || dupUnreg)
+      throw new ApiError('conflict', `El identificador EdiPro ${id} ya está registrado (${dupPkg ? `paquete ${dupPkg.code}` : `sin registro ${dupUnreg!.code}`}).`)
+    return id
+  }
+
+  private checkReceivedAt(raw: string | undefined, notBefore?: string): string {
+    const receivedAt = raw ? new Date(raw).toISOString() : this.now().toISOString()
+    if (Number.isNaN(Date.parse(receivedAt)) || Date.parse(receivedAt) > this.now().getTime() + 10 * 60_000)
+      throw new ApiError('validation', 'La fecha de recepción no puede ser futura.')
+    if (notBefore && receivedAt < notBefore) throw new ApiError('validation', 'La fecha de recepción no puede ser anterior a la reserva.')
+    return receivedAt
+  }
+
+  /** Recepción de un paquete en una reserva (validaciones + alta + período + diferencia). No guarda. */
+  private admitPackage(r: Reservation, input: ReceivePackageInput, photoFileId: string | undefined) {
+    if (!['pago_aprobado', 'compra_registrada', 'paquete_en_camino'].includes(r.status))
+      throw new ApiError('conflict', 'La reserva no tiene el pago aprobado o ya tiene un paquete recibido.')
+    if (this.db.packages.some((p) => p.reservationId === r.id && p.storageStatus !== 'rechazado'))
+      throw new ApiError('conflict', 'La reserva ya tiene un paquete asociado.')
+    const receivedAt = this.checkReceivedAt(input.receivedAt, r.createdAt)
+    const ediproId = this.checkEdipro(input.ediproId)
+    const cls = classifyPackage(input, r.tariff.categories, this.db.settings.limits)
+    if (cls.ok) {
+      if (!photoFileId && !isJustified(input.photoException))
+        throw new ApiError('validation', `Subí la foto exterior del paquete o justificá por qué no se puede (mínimo ${MIN_JUSTIFICATION} caracteres).`)
+      this.checkPlacement(cls.volumeLiters, input.locationId, input.locationException)
+      this.checkWarehouseRoom(cls.volumeLiters, r.id)
+    }
+    const pkg: Package = {
+      id: uid(),
+      code: this.uniqueCode('PKG', (c) => this.db.packages.some((x) => x.code === c)),
+      customerId: r.customerId,
+      reservationId: r.id,
+      ediproId,
+      receivedAt,
+      weightKg: input.weightKg,
+      lengthCm: input.lengthCm,
+      widthCm: input.widthCm,
+      heightCm: input.heightCm,
+      volumeLiters: cls.volumeLiters,
+      contractedCategory: r.categoryCode,
+      actualCategory: cls.ok ? cls.category : null,
+      photoFileId,
+      photoException: cls.ok && !photoFileId ? input.photoException!.trim().slice(0, 500) : undefined,
+      locationId: cls.ok ? input.locationId || undefined : undefined,
+      locationException: cls.ok && !input.locationId ? input.locationException!.trim().slice(0, 500) : undefined,
+      notes: input.notes?.slice(0, 1000),
+      storageStatus: cls.ok ? 'en_almacenamiento' : 'rechazado',
+      rejectionReasons: cls.ok ? undefined : cls.violations.map((v) => v.message),
+    }
+    this.db.packages.push(pkg)
+    this.audit('package.receive', 'packages', pkg.id, {
+      admitted: cls.ok,
+      category: pkg.actualCategory,
+      volume: pkg.volumeLiters,
+      weight: pkg.weightKg,
+      ediproId,
+      photoException: pkg.photoException,
+      locationException: pkg.locationException,
+    })
+    if (!cls.ok) {
+      this.event(r, 'paquete_rechazado', `Paquete no admitido: ${pkg.rejectionReasons!.join(' ')}`, pkg.id)
+      this.notify(r.customerId, 'paquete_rechazado', { reserva: r.code, motivo: pkg.rejectionReasons!.join(' ') }, { reservationId: r.id, packageId: pkg.id })
+      return { pkg, admitted: false }
+    }
+    const reservationPayment = this.db.payments.find((p) => p.reservationId === r.id && p.concept === 'reserva' && p.status === 'aprobado')
+    const period: StoragePeriod = {
+      id: uid(),
+      packageId: pkg.id,
+      customerId: r.customerId,
+      number: 1,
+      startsAt: receivedAt,
+      endsAt: addDays(receivedAt, r.tariff.periodDays),
+      categoryCode: r.categoryCode,
+      priceClp: r.priceClp,
+      paymentId: reservationPayment?.id,
+      status: 'pagado',
+    }
+    this.db.periods.push(period)
+    this.setResStatus(r, 'paquete_recibido', `Recibimos tu paquete ${pkg.code}.`)
+    this.db.events.at(-1)!.packageId = pkg.id
+    this.notify(r.customerId, 'paquete_recibido', { reserva: r.code, paquete: pkg.code, fecha: formatDate(period.endsAt) }, { reservationId: r.id, packageId: pkg.id })
+    let differencePayment: Payment | undefined
+    const diff = categoryDifferenceClp(r.categoryCode, cls.category, r.tariff)
+    if (diff > 0) {
+      differencePayment = this.newPayment(r, 'diferencia_categoria', diff, r.currency, { packageId: pkg.id })
+      this.event(r, 'diferencia_pendiente', `El paquete es categoría ${cls.category} (contrataste ${r.categoryCode}). Diferencia: ${formatMoney(diff, 'CLP')}.`, pkg.id)
+      this.notify(
+        r.customerId,
+        'diferencia_categoria',
+        { paquete: pkg.code, categoria: cls.category, importe: formatMoney(differencePayment.amount, differencePayment.currency) },
+        { reservationId: r.id, packageId: pkg.id },
+      )
+    }
+    return { pkg, admitted: true, differencePayment }
+  }
+
   private bundle(r: Reservation): ReservationBundle {
     const now = this.now()
     const pkg = this.activePackageOf(r.id)
@@ -321,6 +483,9 @@ export class DemoApi implements TuBoxApi {
       balance,
       expiresAt,
       daysRemaining: expiresAt ? daysRemaining(expiresAt, now) : undefined,
+      shipping: ['pago_aprobado', 'compra_registrada', 'paquete_en_camino'].includes(r.status)
+        ? structuredClone(this.db.settings.shipping ?? defaultShipping())
+        : undefined,
       canRenew:
         !!pkg &&
         pkg.storageStatus === 'en_almacenamiento' &&
@@ -489,7 +654,11 @@ export class DemoApi implements TuBoxApi {
   // ───────────────────────── público ─────────────────────────
 
   async getSettings() {
-    return structuredClone(this.db.settings)
+    const s = structuredClone(this.db.settings)
+    // La dirección de envío no es pública: el cliente la recibe en su reserva con el pago aprobado.
+    const me = this.userId ? this.db.profiles.find((x) => x.id === this.userId) : undefined
+    if (me?.role !== 'admin') delete s.shipping
+    return s
   }
 
   // ───────────────────────── cliente ─────────────────────────
@@ -522,6 +691,9 @@ export class DemoApi implements TuBoxApi {
     if (input.currency !== 'CLP' && input.currency !== 'ARS') throw new ApiError('validation', 'Moneda inválida.')
     const now = this.now()
     const tariff = takeTariffSnapshot(s, now)
+    const needed = reserveLiters(input.categoryCode, tariff.categories, tariff.limits)
+    if (this.capacity().committedLiters + needed > s.warehouseCapacityLiters)
+      throw new ApiError('conflict', 'Por ahora no tenemos lugar en bodega para esa categoría. Probá con una categoría más chica o escribinos por WhatsApp.')
     const r: Reservation = {
       id: uid(),
       code: this.uniqueCode('TBX', (c) => this.db.reservations.some((x) => x.code === c)),
@@ -631,9 +803,11 @@ export class DemoApi implements TuBoxApi {
       input.estimatedDelivery && !isYmd(input.estimatedDelivery) ? 'La fecha estimada no es válida.' : null,
     ].filter(Boolean)
     if (errors.length) throw new ApiError('validation', errors.join(' '))
+    const existing = this.db.purchases.find((p) => p.reservationId === r.id)
+    if (!invoice && !existing?.invoiceFileId)
+      throw new ApiError('validation', 'Adjuntá la factura o el comprobante de compra (JPG, PNG, WEBP o PDF).')
     let invoiceFileId: string | undefined
     if (invoice) invoiceFileId = await this.storeFile(r.customerId, invoice.file, invoice.name)
-    const existing = this.db.purchases.find((p) => p.reservationId === r.id)
     const data: Purchase = {
       id: existing?.id ?? uid(),
       reservationId: r.id,
@@ -701,14 +875,10 @@ export class DemoApi implements TuBoxApi {
     return pay
   }
 
-  private validatePickupSlot(date: string, slot: string) {
-    if (!isYmd(date)) throw new ApiError('validation', 'Fecha inválida.')
-    const today = isoDateInSantiago(this.now())
-    const max = isoDateInSantiago(new Date(this.now().getTime() + 60 * 86_400_000))
-    if (date <= today) throw new ApiError('validation', 'Elegí una fecha a partir de mañana.')
-    if (date > max) throw new ApiError('validation', 'Podés agendar hasta 60 días hacia adelante.')
-    const hours = this.db.settings.pickupHours.find((h) => h.weekday === weekdayOf(date))
-    if (!hours?.enabled || !hours.slots.includes(slot)) throw new ApiError('validation', 'Ese horario no está disponible.')
+  /** Mismo día permitido si la franja todavía no empezó (hora de Santiago). El admin puede usar la franja en curso. */
+  private validatePickupSlot(date: string, slot: string, allowCurrent = false) {
+    const problem = pickupSlotProblem(date, slot, this.db.settings.pickupHours, this.now(), allowCurrent)
+    if (problem) throw new ApiError('validation', problem)
   }
 
   async createPickupRequest(input: { packageIds: string[]; date: string; slot: string; notes?: string }) {
@@ -799,7 +969,8 @@ export class DemoApi implements TuBoxApi {
       const inStorage = bundles.filter((b) => b.pkg?.storageStatus === 'en_almacenamiento')
       const approved = this.db.payments.filter((p) => p.status === 'aprobado')
       const monthStart = isoDateInSantiago(now).slice(0, 7)
-      const occupiedLiters = inStorage.reduce((sum, b) => sum + (b.pkg?.volumeLiters ?? 0), 0)
+      const usage = this.capacity()
+      const occupiedLiters = usage.storedLiters
       const capacity = s.warehouseCapacityLiters
       const receivedByCurrency: Record<Currency, number> = { CLP: 0, ARS: 0 }
       approved.forEach((p) => (receivedByCurrency[p.currency] += p.receivedAmount ?? p.amount))
@@ -825,8 +996,10 @@ export class DemoApi implements TuBoxApi {
           .filter((p) => p.concept !== 'reserva' && (p.status === 'pendiente' || p.status === 'en_revision' || p.status === 'rechazado'))
           .reduce((sum, p) => sum + p.amountClp, 0),
         occupiedLiters: Math.round(occupiedLiters),
+        reservedLiters: Math.round(usage.reservedLiters),
+        committedLiters: Math.round(usage.committedLiters),
         capacityLiters: capacity,
-        occupancyPct: capacity > 0 ? Math.round((occupiedLiters / capacity) * 1000) / 10 : 0,
+        occupancyPct: capacity > 0 ? Math.round((usage.committedLiters / capacity) * 1000) / 10 : 0,
         notificationsPending: this.db.notifications.filter((n) => n.status === 'pendiente').length,
       }
       return stats
@@ -896,14 +1069,18 @@ export class DemoApi implements TuBoxApi {
       if (p.status !== 'en_revision') throw new ApiError('conflict', 'Sólo se pueden revisar pagos con comprobante cargado.')
       const r = this.db.reservations.find((x) => x.id === p.reservationId)!
       const now = this.now().toISOString()
-      p.reviewedAt = now
-      p.reviewedBy = this.userId!
-      p.adminNotes = input.notes?.slice(0, 500)
       if (input.approve) {
-        if (input.receivedAmount !== undefined && !(input.receivedAmount > 0))
-          throw new ApiError('validation', 'El importe recibido debe ser mayor que cero.')
+        if (input.receivedAmount === undefined || !Number.isFinite(input.receivedAmount) || !(input.receivedAmount > 0))
+          throw new ApiError('validation', 'Registrá el importe efectivamente recibido.')
+        const missing = paymentShortfall(input.receivedAmount, p.amount)
+        if (missing > 0)
+          throw new ApiError(
+            'validation',
+            `El importe recibido (${formatMoney(input.receivedAmount, p.currency)}) es menor que el exigido (${formatMoney(p.amount, p.currency)}). Faltan ${formatMoney(missing, p.currency)}: rechazá el pago indicando la diferencia.`,
+          )
+        Object.assign(p, { reviewedAt: now, reviewedBy: this.userId!, adminNotes: input.notes?.slice(0, 500) })
         p.status = 'aprobado'
-        p.receivedAmount = input.receivedAmount ?? p.amount
+        p.receivedAmount = input.receivedAmount
         if (p.concept === 'reserva') this.setResStatus(r, 'pago_aprobado', 'Pago aprobado. Ya podés registrar tu compra.')
         if (p.concept === 'renovacion') {
           const period = this.db.periods.find((x) => x.id === p.storagePeriodId)
@@ -914,6 +1091,7 @@ export class DemoApi implements TuBoxApi {
         this.notify(p.customerId, 'pago_aprobado', { reserva: r.code, importe: formatMoney(p.amount, p.currency) }, { reservationId: r.id, packageId: p.packageId })
       } else {
         if (!input.notes?.trim()) throw new ApiError('validation', 'Indicá el motivo del rechazo.')
+        Object.assign(p, { reviewedAt: now, reviewedBy: this.userId!, adminNotes: input.notes.slice(0, 500) })
         p.status = 'rechazado'
         if (p.concept === 'reserva') this.setResStatus(r, 'pago_rechazado', `Pago rechazado: ${input.notes}`)
         else this.event(r, 'pago_rechazado', `Comprobante rechazado: ${input.notes}`, p.packageId)
@@ -939,77 +1117,133 @@ export class DemoApi implements TuBoxApi {
     receivePackage: async (input: ReceivePackageInput, photo) => {
       this.requireAdmin()
       const r = this.reservation(input.reservationId)
-      if (!['pago_aprobado', 'compra_registrada', 'paquete_en_camino'].includes(r.status))
-        throw new ApiError('conflict', 'La reserva no tiene el pago aprobado o ya tiene un paquete recibido.')
-      if (this.db.packages.some((p) => p.reservationId === r.id && p.storageStatus !== 'rechazado'))
-        throw new ApiError('conflict', 'La reserva ya tiene un paquete asociado.')
-      if (input.locationId && !this.db.locations.some((l) => l.id === input.locationId && l.active))
-        throw new ApiError('validation', 'Ubicación inválida.')
-      const receivedAt = input.receivedAt ? new Date(input.receivedAt).toISOString() : this.now().toISOString()
-      if (Number.isNaN(Date.parse(receivedAt)) || Date.parse(receivedAt) > this.now().getTime() + 10 * 60_000)
-        throw new ApiError('validation', 'La fecha de recepción no puede ser futura.')
-      if (receivedAt < r.createdAt) throw new ApiError('validation', 'La fecha de recepción no puede ser anterior a la reserva.')
-      const cls = classifyPackage(input, r.tariff.categories, this.db.settings.limits)
       const photoFileId = photo ? await this.storeFile(r.customerId, photo.file, photo.name) : undefined
-      const pkg: Package = {
+      try {
+        const res = this.admitPackage(r, input, photoFileId)
+        this.save()
+        return res
+      } catch (e) {
+        if (photoFileId) delete this.db.fileOwners[photoFileId]
+        throw e
+      }
+    },
+
+    setPackagePhoto: async (packageId, photo) => {
+      this.requireAdmin()
+      const pkg = this.db.packages.find((p) => p.id === packageId)
+      if (!pkg) throw new ApiError('not_found', 'Paquete no encontrado.')
+      pkg.photoFileId = await this.storeFile(pkg.customerId, photo.file, photo.name)
+      const resolved = pkg.photoException
+      pkg.photoException = undefined
+      const r = this.db.reservations.find((x) => x.id === pkg.reservationId)!
+      this.event(r, 'foto_agregada', 'Se agregó la foto exterior del paquete.', pkg.id)
+      this.audit('package.photo', 'packages', pkg.id, { resolvedException: resolved })
+      this.save()
+    },
+
+    listUnregistered: async (status = 'pendiente') => {
+      this.requireAdmin()
+      return this.db.unregistered
+        .filter((u) => status === 'todos' || u.status === status)
+        .sort((a, b) => a.receivedAt.localeCompare(b.receivedAt))
+        .map((u) => structuredClone(u))
+    },
+
+    registerUnregistered: async (input: UnregisteredInput, photo) => {
+      const admin = this.requireAdmin()
+      const errors = [
+        requireText(input.labelName, 'El nombre que figura en la etiqueta', 120),
+        [input.weightKg, input.lengthCm, input.widthCm, input.heightCm].every((x) => Number.isFinite(x) && x > 0) ? null : 'Ingresá peso y medidas mayores que cero.',
+      ].filter(Boolean)
+      if (errors.length) throw new ApiError('validation', errors.join(' '))
+      const ediproId = this.checkEdipro(input.ediproId)
+      const receivedAt = this.checkReceivedAt(input.receivedAt)
+      const volumeLiters = Math.round(((input.lengthCm * input.widthCm * input.heightCm) / 1000) * 100) / 100
+      if (!photo && !isJustified(input.photoException))
+        throw new ApiError('validation', `Subí la foto exterior o justificá por qué no se puede (mínimo ${MIN_JUSTIFICATION} caracteres).`)
+      this.checkPlacement(volumeLiters, input.locationId, input.locationException)
+      this.checkWarehouseRoom(volumeLiters)
+      const photoFileId = photo ? await this.storeFile(admin.id, photo.file, photo.name) : undefined
+      const u: UnregisteredPackage = {
         id: uid(),
-        code: this.uniqueCode('PKG', (c) => this.db.packages.some((x) => x.code === c)),
-        customerId: r.customerId,
-        reservationId: r.id,
-        ediproId: input.ediproId?.trim() || undefined,
+        code: this.uniqueCode('SRG', (c) => this.db.unregistered.some((x) => x.code === c)),
+        ediproId,
+        trackingNumber: input.trackingNumber?.trim() || undefined,
+        sender: input.sender?.trim() || undefined,
+        labelName: input.labelName.trim(),
+        description: input.description?.trim().slice(0, 500) || undefined,
         receivedAt,
         weightKg: input.weightKg,
         lengthCm: input.lengthCm,
         widthCm: input.widthCm,
         heightCm: input.heightCm,
-        volumeLiters: cls.volumeLiters,
-        contractedCategory: r.categoryCode,
-        actualCategory: cls.ok ? cls.category : null,
+        volumeLiters,
         photoFileId,
-        locationId: cls.ok ? input.locationId : undefined,
+        photoException: photoFileId ? undefined : input.photoException!.trim(),
+        locationId: input.locationId || undefined,
+        locationException: input.locationId ? undefined : input.locationException!.trim(),
         notes: input.notes?.slice(0, 1000),
-        storageStatus: cls.ok ? 'en_almacenamiento' : 'rechazado',
-        rejectionReasons: cls.ok ? undefined : cls.violations.map((v) => v.message),
+        status: 'pendiente',
       }
-      this.db.packages.push(pkg)
-      this.audit('package.receive', 'packages', pkg.id, { admitted: cls.ok, category: pkg.actualCategory, volume: pkg.volumeLiters, weight: pkg.weightKg })
-      if (!cls.ok) {
-        this.event(r, 'paquete_rechazado', `Paquete no admitido: ${pkg.rejectionReasons!.join(' ')}`, pkg.id)
-        this.notify(r.customerId, 'paquete_rechazado', { reserva: r.code, motivo: pkg.rejectionReasons!.join(' ') }, { reservationId: r.id, packageId: pkg.id })
-        this.save()
-        return { pkg, admitted: false }
-      }
-      const reservationPayment = this.db.payments.find((p) => p.reservationId === r.id && p.concept === 'reserva' && p.status === 'aprobado')
-      const period: StoragePeriod = {
-        id: uid(),
-        packageId: pkg.id,
-        customerId: r.customerId,
-        number: 1,
-        startsAt: receivedAt,
-        endsAt: addDays(receivedAt, r.tariff.periodDays),
-        categoryCode: r.categoryCode,
-        priceClp: r.priceClp,
-        paymentId: reservationPayment?.id,
-        status: 'pagado',
-      }
-      this.db.periods.push(period)
-      this.setResStatus(r, 'paquete_recibido', `Recibimos tu paquete ${pkg.code}.`)
-      this.db.events.at(-1)!.packageId = pkg.id
-      this.notify(r.customerId, 'paquete_recibido', { reserva: r.code, paquete: pkg.code, fecha: formatDate(period.endsAt) }, { reservationId: r.id, packageId: pkg.id })
-      let differencePayment: Payment | undefined
-      const diff = categoryDifferenceClp(r.categoryCode, cls.category, r.tariff)
-      if (diff > 0) {
-        differencePayment = this.newPayment(r, 'diferencia_categoria', diff, r.currency, { packageId: pkg.id })
-        this.event(r, 'diferencia_pendiente', `El paquete es categoría ${cls.category} (contrataste ${r.categoryCode}). Diferencia: ${formatMoney(diff, 'CLP')}.`, pkg.id)
-        this.notify(
-          r.customerId,
-          'diferencia_categoria',
-          { paquete: pkg.code, categoria: cls.category, importe: formatMoney(differencePayment.amount, differencePayment.currency) },
-          { reservationId: r.id, packageId: pkg.id },
-        )
-      }
+      this.db.unregistered.push(u)
+      this.audit('unregistered.create', 'unregistered_packages', u.id, { code: u.code, ediproId, labelName: u.labelName })
       this.save()
-      return { pkg, admitted: true, differencePayment }
+      return structuredClone(u)
+    },
+
+    assignUnregistered: async (id, reservationId) => {
+      this.requireAdmin()
+      const u = this.db.unregistered.find((x) => x.id === id)
+      if (!u) throw new ApiError('not_found', 'Paquete sin registro no encontrado.')
+      if (u.status !== 'pendiente') throw new ApiError('conflict', 'Este paquete ya fue resuelto.')
+      const r = this.reservation(reservationId)
+      // La recepción no puede ser anterior a la reserva: si llegó antes, el plazo corre desde la reserva.
+      const receivedAt = u.receivedAt < r.createdAt ? r.createdAt : u.receivedAt
+      u.status = 'asignado' // libera su EdiPro y su volumen para la recepción
+      try {
+        const res = this.admitPackage(
+          r,
+          {
+            reservationId,
+            ediproId: u.ediproId,
+            receivedAt,
+            weightKg: u.weightKg,
+            lengthCm: u.lengthCm,
+            widthCm: u.widthCm,
+            heightCm: u.heightCm,
+            locationId: u.locationId,
+            notes: [`Ingresó sin registro previo (${u.code}, etiqueta: ${u.labelName}).`, u.notes].filter(Boolean).join(' '),
+            photoException: u.photoException,
+            locationException: u.locationException,
+          },
+          u.photoFileId,
+        )
+        if (u.photoFileId) this.db.fileOwners[u.photoFileId] = r.customerId
+        u.resolvedAt = this.now().toISOString()
+        u.reservationId = r.id
+        u.packageId = res.pkg.id
+        u.resolutionNotes = `Asignado a ${r.code}.`
+        this.audit('unregistered.assign', 'unregistered_packages', u.id, { reservation: r.code, package: res.pkg.code })
+        this.save()
+        return res
+      } catch (e) {
+        u.status = 'pendiente'
+        throw e
+      }
+    },
+
+    closeUnregistered: async (id, input) => {
+      this.requireAdmin()
+      const u = this.db.unregistered.find((x) => x.id === id)
+      if (!u) throw new ApiError('not_found', 'Paquete sin registro no encontrado.')
+      if (u.status !== 'pendiente') throw new ApiError('conflict', 'Este paquete ya fue resuelto.')
+      if (input.status !== 'devuelto' && input.status !== 'descartado') throw new ApiError('validation', 'Resolución inválida.')
+      if (!isJustified(input.notes)) throw new ApiError('validation', `Detallá la resolución (mínimo ${MIN_JUSTIFICATION} caracteres).`)
+      u.status = input.status
+      u.resolvedAt = this.now().toISOString()
+      u.resolutionNotes = input.notes.trim().slice(0, 500)
+      this.audit(`unregistered.${input.status}`, 'unregistered_packages', u.id, { notes: u.resolutionNotes })
+      this.save()
     },
 
     listInventory: async (filter: InventoryFilter = {}) => {
@@ -1043,10 +1277,12 @@ export class DemoApi implements TuBoxApi {
       this.requireAdmin()
       const pkg = this.db.packages.find((p) => p.id === packageId)
       if (!pkg) throw new ApiError('not_found', 'Paquete no encontrado.')
-      const loc = this.db.locations.find((l) => l.id === locationId && l.active)
-      if (!loc) throw new ApiError('validation', 'Ubicación inválida.')
+      if (pkg.storageStatus !== 'en_almacenamiento') throw new ApiError('conflict', 'El paquete no está en bodega.')
+      if (pkg.locationId === locationId) throw new ApiError('validation', 'El paquete ya está en esa ubicación.')
+      const loc = this.checkPlacement(pkg.volumeLiters, locationId, undefined)!
       const from = pkg.locationId
       pkg.locationId = locationId
+      pkg.locationException = undefined
       const r = this.db.reservations.find((x) => x.id === pkg.reservationId)!
       this.event(r, 'movimiento', `Paquete ubicado en ${loc.code}.`, pkg.id)
       this.audit('package.move', 'packages', pkg.id, { from, to: locationId })
@@ -1057,7 +1293,8 @@ export class DemoApi implements TuBoxApi {
       this.requireAdmin()
       return this.db.locations.map((l) => {
         const pk = this.db.packages.filter((p) => p.locationId === l.id && p.storageStatus === 'en_almacenamiento')
-        return { ...l, usedLiters: Math.round(pk.reduce((s, p) => s + p.volumeLiters, 0)), packages: pk.length }
+        const un = this.db.unregistered.filter((u) => u.locationId === l.id && u.status === 'pendiente')
+        return { ...l, usedLiters: Math.round(this.locationUsedLiters(l.id)), packages: pk.length + un.length }
       })
     },
 
@@ -1075,7 +1312,7 @@ export class DemoApi implements TuBoxApi {
       if (p.status !== 'solicitado' && p.status !== 'confirmado') throw new ApiError('conflict', 'La solicitud no está pendiente.')
       const date = input.date ?? p.confirmedDate ?? p.requestedDate
       const slot = input.slot ?? p.confirmedSlot ?? p.requestedSlot
-      this.validatePickupSlot(date, slot)
+      this.validatePickupSlot(date, slot, true)
       const reprogram = p.status === 'confirmado'
       p.status = 'confirmado'
       p.confirmedDate = date
@@ -1112,6 +1349,22 @@ export class DemoApi implements TuBoxApi {
       const row = this.pickupRow(p)
       if (row.blocked)
         throw new ApiError('conflict', `No se puede entregar: ${row.packages.flatMap((x) => x.reasons).join(' ')}`)
+      const early = isEarlyDelivery(p.confirmedDate!, p.confirmedSlot!, this.now())
+      if (early && !isJustified(input.earlyDeliveryReason))
+        throw new ApiError(
+          'conflict',
+          `El retiro está confirmado para el ${formatDate(p.confirmedDate)} (${p.confirmedSlot}). Para entregar antes, reprogramá el retiro o registrá la autorización con el motivo (mínimo ${MIN_JUSTIFICATION} caracteres).`,
+        )
+      if (early) {
+        p.earlyDeliveryReason = input.earlyDeliveryReason!.trim().slice(0, 500)
+        p.earlyDeliveryAuthorizedBy = this.userId!
+        this.pickupEvents(p, 'entrega_anticipada', `Entrega anticipada autorizada por administración: ${p.earlyDeliveryReason}`)
+        this.audit('pickup.early_delivery_authorized', 'pickup_requests', p.id, {
+          confirmedDate: p.confirmedDate,
+          confirmedSlot: p.confirmedSlot,
+          reason: p.earlyDeliveryReason,
+        })
+      }
       const now = this.now().toISOString()
       p.status = 'entregado'
       p.deliveredAt = now

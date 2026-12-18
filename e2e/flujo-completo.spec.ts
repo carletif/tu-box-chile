@@ -88,6 +88,11 @@ test('flujo completo: registro → reserva → pago → compra → recepción �
     const card = page.locator('div.rounded-2xl').filter({ hasText: code }).filter({ has: page.getByRole('button', { name: 'Revisar' }) })
     await card.getByRole('button', { name: 'Revisar' }).click()
     await expect(page.getByRole('dialog')).toContainText('transferencia.pdf')
+    // Auditoría, punto 1: con un importe menor al exigido no se puede aprobar.
+    await page.getByRole('dialog').getByLabel('Importe recibido (ARS)').fill('4499')
+    await expect(page.getByRole('dialog')).toContainText('Faltan $1 ARS')
+    await expect(page.getByRole('dialog').getByRole('button', { name: 'Aprobar' })).toBeDisabled()
+    await page.getByRole('dialog').getByLabel('Importe recibido (ARS)').fill('4500')
     await page.getByRole('dialog').getByRole('button', { name: 'Aprobar' }).click()
     await expect(page.getByRole('dialog')).toBeHidden()
     await logout(page)
@@ -97,6 +102,10 @@ test('flujo completo: registro → reserva → pago → compra → recepción �
     await login(page, email, 'Clave1234')
     await page.getByText(code).click()
     await expect(page.getByText('Pago aprobado').first()).toBeVisible()
+    // Auditoría, punto 8: con el pago aprobado se ven la dirección de envío y las instrucciones.
+    const envio = section(page, 'Dirección de envío para tu compra')
+    await expect(envio).toContainText(code)
+    await expect(envio).toContainText('Cómo comprar')
     await page.getByLabel('Tienda').fill('Falabella')
     await page.getByLabel('Número de pedido').fill('FA-778899')
     await page.getByLabel('Número de seguimiento').fill('CL123456789')
@@ -159,7 +168,7 @@ test('flujo completo: registro → reserva → pago → compra → recepción �
     await card.getByRole('button', { name: 'Registrar entrega' }).click()
     const dlg = page.getByRole('dialog')
     await expect(dlg).toContainText('Hay saldos pendientes')
-    await expect(dlg.getByRole('button', { name: 'Confirmar entrega' })).toBeDisabled()
+    await expect(dlg.getByRole('button', { name: /Confirmar entrega|Autorizar y entregar/ })).toBeDisabled()
     await dlg.getByRole('button', { name: 'Cerrar' }).click()
   })
 

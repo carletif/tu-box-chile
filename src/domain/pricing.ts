@@ -167,6 +167,12 @@ export function validateSettings(s: Settings): string[] {
     }
   }
   if (!/^\d{8,15}$/.test(s.contact.whatsapp)) errs.push('El WhatsApp de contacto debe tener sólo números, con código de país (8 a 15 dígitos).')
+  if (s.shipping) {
+    const sh = s.shipping
+    if (![sh.addressLine, sh.commune, sh.city, sh.region, sh.phone].every((x) => typeof x === 'string' && x.trim()))
+      errs.push('Completá la dirección de envío: calle, comuna, ciudad, región y teléfono.')
+    if (!Array.isArray(sh.instructions) || !sh.instructions.some((x) => x.trim())) errs.push('Agregá al menos una instrucción de compra.')
+  }
   return errs
 }
 
