@@ -58,6 +58,9 @@ Están todas en [DECISIONS.md](DECISIONS.md). Las de esta fase: volumen exacto y
 - Al salir, Supabase cierra la sesión en todos los dispositivos del usuario (comportamiento por defecto).
 - La protección contra contraseñas filtradas de Supabase está apagada (se activa en Auth; puede requerir plan pago).
 
+## Pendiente de tu confirmación
+- La migración `0900_rls_initplan` (mismas reglas de seguridad, consultas más rápidas) está en el repositorio pero no se aplicó en Supabase: la herramienta pidió tu confirmación y no hubo respuesta.
+
 ## Lo que tenés que configurar
 1. **Supabase → Authentication → URL Configuration**: la dirección del sitio y las de redirección (`/mi-box`, `/restablecer`) cuando haya dominio.
 2. **Supabase → Authentication → SMTP**: un proveedor de email propio antes de abrir el registro.

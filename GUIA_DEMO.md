@@ -44,7 +44,7 @@ Tené a mano cualquier foto o PDF de tu computadora o celular: sirve como "compr
 ## Otras cosas para probar
 - **Calculadora** en la página principal: poné peso y medidas y te dice la categoría.
 - **Vencimientos**: en Admin → **Configuración** → "Herramientas de demostración", adelantá el reloj 31 días y mirá el Dashboard y las **Notificaciones** (mensajes listos para mandar por WhatsApp; no se envían solos).
-- **Seguridad**: con la cuenta de Ana, intentá entrar a una dirección de admin; te va a decir "Acceso restringido".
+- **Seguridad**: con la cuenta de Ana no aparece nada de administración, y no ve las reservas de otros clientes (las pruebas automáticas verifican además que no pueda entrar escribiendo la dirección).
 - **Celular**: abrí el mismo enlace desde el teléfono.
 - **Volver a empezar**: Admin → Configuración → **Restablecer datos de demo**.
 
