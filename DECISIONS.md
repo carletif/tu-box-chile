@@ -28,3 +28,11 @@
 | 24 | Políticas RLS con `(select auth.uid())` (autorizado por Oty) | Mejor rendimiento sin cambiar permisos; verificado antes y después |
 | 25 | Job de vencimientos cada hora con control de la hora de Santiago | pg_cron de Supabase usa GMT y no permite cambiar su zona; así corre a las 9:00 de Santiago todo el año |
 | 26 | Datos de demo eligen un horario de retiro válido para cada día | Los domingos hay menos franjas: la demo no arrancaba ciertos días |
+
+## Auditoría independiente (18-dic)
+- Mismo día: el cliente puede elegir franjas que todavía no empezaron; administración también la franja en curso.
+- Entrega anticipada: "anticipada" = antes del inicio del turno confirmado (hora de Santiago); se resuelve reprogramando o con motivo ≥ 10 caracteres.
+- Capacidad: cada reserva activa sin paquete compromete el máximo de su categoría; Grande, el máximo de los límites generales (296,3 L).
+- Excepciones de foto/ubicación y cierres de paquetes sin registro: justificación de al menos 10 caracteres.
+- Paquetes sin registro: retención sugerida de 15 días antes de devolver o descartar.
+- La dirección de envío se muestra desde el pago aprobado hasta que el paquete está en camino; después ya no hace falta.

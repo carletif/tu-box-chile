@@ -11,6 +11,7 @@ Cuentas listas para usar (también aparecen en la pantalla "Ingresar"):
 |---|---|---|
 | Administrador (vos) | admin@tubox.demo | Admin1234 |
 | Clienta con paquetes | ana@demo.com | Demo1234 |
+| Cliente con compra en camino | bruno@demo.com | Demo1234 |
 
 ## Recorrido completo, del registro al retiro (unos 10 minutos)
 Tené a mano cualquier foto o PDF de tu computadora o celular: sirve como "comprobante" de prueba.
@@ -54,3 +55,12 @@ No cobra, no envía emails ni WhatsApp, y los datos bancarios, el teléfono y la
 ## Versión descargable (un solo archivo)
 
 `tu-box-chile-demo.html` es la misma demo en un único archivo. Se abre con doble clic en Chrome, Edge o Firefox, funciona sin internet y no contiene credenciales reales. Los datos ficticios se guardan sólo en ese navegador; el botón de reinicio de la demo los vuelve al estado inicial. Para regenerarlo: `npm run build:single`.
+
+## Qué mirar de las correcciones de la auditoría
+- **Bruno** → Mis paquetes → reserva "Paquete en camino": tarjeta con dirección de envío y pasos para comprar.
+- **Admin → Pagos → Revisar**: si cargás un importe menor, "Aprobar" se desactiva y dice cuánto falta.
+- **Admin → Recepción → Paquetes sin registro**: el bulto "B. DIAZ" sugiere la reserva de Bruno por el número de seguimiento.
+- **Admin → Recepción**: sin foto y ubicación (o su justificación) no se puede admitir.
+- **Admin → Retiros**: entregar antes del turno pide reprogramar o registrar la autorización.
+- **Admin → Dashboard**: "Capacidad comprometida" suma lo guardado y lo reservado.
+- **Mi Box → Retiros**: hoy aparece como opción si quedan franjas por delante (hora de Santiago).

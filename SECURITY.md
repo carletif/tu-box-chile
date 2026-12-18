@@ -38,3 +38,9 @@
 - Revisar en Supabase → Authentication: confirmación de email activada, URL del sitio y redirecciones, SMTP propio, protección contra contraseñas filtradas, límites de tasa.
 - Revisión legal de términos y política de privacidad.
 - Activar backups y revisar retención de archivos.
+
+## Correcciones de la auditoría (18-dic)
+- `unregistered_packages`: RLS sólo para administración; fotos en Storage privado (`sin-registro/`), copiadas a la carpeta del cliente al asignar.
+- La dirección de envío es una configuración con visibilidad `admin`; el cliente la obtiene sólo por `get_shipping_info` para su propia reserva con pago aprobado.
+- Nuevas funciones SECURITY DEFINER con `search_path` fijo, `require_admin()` en las de administración y permisos revocados a `anon`/`public`.
+- No se modificó ninguna política existente.

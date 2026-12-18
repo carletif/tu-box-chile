@@ -64,3 +64,9 @@ Con Ana, Bruno y Admin ficticios: lectura anónima de tarifas (3.000/6.000/9.000
 - SQL local: 62 verificaciones OK. En vivo contra Supabase: flujo completo OK. Revisión directa de aislamiento en Supabase: OK. Unitarias: 64 OK. Interfaz: 5 OK.
 - Error encontrado al re-correr: **la demo no arrancaba algunos días** porque los datos de ejemplo pedían un horario de retiro que no existe los domingos. Corregido y cubierto con una prueba nueva que carga la demo en los 7 días de la semana (falla sin la corrección, pasa con ella). La demo publicada se actualizó.
 - Job de vencimientos: corre cada hora y actúa sólo cuando en America/Santiago son las 9:00 (verificado: 12:00 UTC en diciembre y 13:00 UTC en junio equivalen a las 9:00 de Santiago).
+
+## Auditoría independiente (18-dic, 01:00 hora de Santiago)
+Pruebas nuevas por cada uno de los 9 puntos: `src/domain/operations.test.ts` (13), `src/services/demo/auditFixes.test.ts` (19),
+`tests/sql/20_audit_fixes.sql` (~51 casos), `e2e/auditoria.spec.ts` (3) y ampliaciones en `flujo-completo`, `smoke` y la prueba en vivo.
+Regresión: tsc sin errores; Vitest 94 pasan, 1 omitida (en vivo); SQL local: todas pasan; Playwright 8 pasan, 6 omitidas por dispositivo.
+La prueba en vivo contra Supabase se corre después de aplicar la migración 1100.

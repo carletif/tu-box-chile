@@ -80,3 +80,9 @@ Están todas en [DECISIONS.md](DECISIONS.md). Las de esta fase: volumen exacto y
 
 ## Cómo seguir desarrollando
 Ver [README.md](README.md) (scripts y conexión con Supabase), [ARCHITECTURE.md](ARCHITECTURE.md) y [DATABASE.md](DATABASE.md).
+
+## Actualización 18-dic, 01:00 (hora de Santiago): auditoría independiente
+Se aplicaron las 9 correcciones de la auditoría en demo y backend. Detalle en [CORRECCIONES_AUDITORIA.md](CORRECCIONES_AUDITORIA.md).
+La migración `20261218001100_audit_fixes.sql` queda pendiente de aplicar en Supabase de desarrollo hasta tu confirmación.
+Nuevo procedimiento operativo: **Recepción → Paquetes sin registro** para bultos que llegan sin reserva.
+Antes de operar, cargá la dirección real de envío en **Configuración**.

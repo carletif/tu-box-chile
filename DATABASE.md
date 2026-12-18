@@ -49,3 +49,13 @@ Buckets **privados** `receipts`, `invoices`, `package-photos` (≤10 MB; JPG/PNG
 
 ## Estado en el proyecto de desarrollo
 Proyecto "Tu Box Chile" (`jembijrsjnszfehxmrjx`): las 10 migraciones están aplicadas (18-dic-2026), con el job `tubox-expiry-check` activo en pg_cron (corre cada hora y actúa sólo a las 9:00 de Santiago). 16 tablas con RLS, 3 buckets privados, 4 políticas de Storage, 3 categorías y 7 claves de configuración. Cuentas ficticias de prueba: `admin@tubox.test`, `ana@tubox.test`, `bruno@tubox.test` (contraseña sólo en `.env.local` local, no versionada).
+
+## Migración 1100 (auditoría, 18-dic)
+- Columnas nuevas: `packages.photo_exception`, `packages.location_exception`, `pickup_requests.early_delivery_reason`, `pickup_requests.early_delivery_by`.
+- Tabla `unregistered_packages` (código SRG-…, foto o justificación obligatoria, estado pendiente/asignado/devuelto/descartado).
+- EdiPro normalizado y único (índices parciales + trigger `check_edipro`).
+- Funciones: `reserve_liters`, `warehouse_usage`, `location_used_liters`, `check_placement`, `check_warehouse_room`, `get_shipping_info`,
+  `admin_set_package_photo`, `admin_register_unregistered`, `admin_assign_unregistered`, `admin_close_unregistered`; redefinidas
+  `create_reservation`, `admin_review_payment`, `register_purchase`, `validate_pickup_slot`, `admin_confirm_pickup`,
+  `admin_register_delivery`, `admin_receive_package`, `admin_move_package`.
+- Configuración `shipping` (visibilidad admin) con datos de prueba.
