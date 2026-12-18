@@ -13,7 +13,8 @@
     "test:e2e": "playwright test",
     "typecheck": "tsc -b",
     "test:supabase": "set -a && . ./.env.local && set +a && RUN_SUPABASE_TESTS=1 vitest run src/services/supabase",
-    "build:demo": "VITE_DATA_MODE=demo VITE_ROUTER=memory VITE_SUPABASE_URL= VITE_SUPABASE_ANON_KEY= vite build --base ./ --outDir dist-demo"
+    "build:demo": "VITE_DATA_MODE=demo VITE_ROUTER=memory VITE_SUPABASE_URL= VITE_SUPABASE_ANON_KEY= vite build --base ./ --outDir dist-demo",
+    "build:single": "npm run build:demo && node scripts/build-single-html.mjs"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.2",

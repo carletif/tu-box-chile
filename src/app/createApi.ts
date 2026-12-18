@@ -11,10 +11,15 @@ import { seedDemo } from '../services/demo/seed'
 const SEED_FLAG = 'tubox-demo-seed-complete-v1'
 
 export async function createApi(): Promise<TuBoxApi> {
-  const env = import.meta.env
-  if (env.VITE_DATA_MODE === 'supabase' && env.VITE_SUPABASE_URL && env.VITE_SUPABASE_ANON_KEY) {
+  // Se lee import.meta.env.VITE_* directamente para que Vite reemplace los valores en
+  // el build: en modo demo esta rama desaparece y el cliente de Supabase no se incluye.
+  if (
+    import.meta.env.VITE_DATA_MODE === 'supabase' &&
+    import.meta.env.VITE_SUPABASE_URL &&
+    import.meta.env.VITE_SUPABASE_ANON_KEY
+  ) {
     const { SupabaseApi } = await import('../services/supabase/SupabaseApi')
-    return new SupabaseApi(env.VITE_SUPABASE_URL, env.VITE_SUPABASE_ANON_KEY)
+    return new SupabaseApi(import.meta.env.VITE_SUPABASE_URL, import.meta.env.VITE_SUPABASE_ANON_KEY)
   }
   let seedClock: Date | null = null
   const persistent = browserStorageAvailable()

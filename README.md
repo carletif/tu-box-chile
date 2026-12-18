@@ -60,10 +60,11 @@ Ver [HANDOVER.md](HANDOVER.md) para la lista completa de lo que hay que configur
 | `npm run test:sql` | Levanta un Postgres temporal, aplica migraciones y prueba flujos + RLS |
 | `npm run test:e2e` | Pruebas de interfaz con Playwright (escritorio y móvil), siempre en modo demo |
 | `npm run build:demo` | Build de la demo portátil (sin Supabase, navegación en memoria) |
+| `npm run build:single` | Demo en un único HTML autocontenido: `dist-single/tu-box-chile-demo.html` (JS, CSS y fuentes incrustados, sin red) |
 | `npm run test:supabase` | Prueba el adaptador contra el proyecto Supabase de desarrollo (requiere `.env.local` con `SUPABASE_TEST_PASSWORD`; detrás de un proxy, anteponer `NODE_USE_ENV_PROXY=1`) |
 
 ## Probar sin programar
-Ver [GUIA_DEMO.md](GUIA_DEMO.md). Para generar la demo portátil: `npm run build:demo` (carpeta `dist-demo/`, rutas relativas, navegación en memoria).
+Ver [GUIA_DEMO.md](GUIA_DEMO.md). Para generar la demo portátil: `npm run build:demo` (carpeta `dist-demo/`, rutas relativas, navegación en memoria). Para un solo archivo descargable que se abre con doble clic y no usa la red: `npm run build:single`.
 
 ## Documentación
 

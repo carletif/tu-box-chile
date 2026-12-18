@@ -31,3 +31,4 @@ playwright-report
 !.env.example
 dist-e2e
 dist-demo
+dist-single

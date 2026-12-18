@@ -50,3 +50,7 @@ Tené a mano cualquier foto o PDF de tu computadora o celular: sirve como "compr
 
 ## Qué no hace la demo
 No cobra, no envía emails ni WhatsApp, y los datos bancarios, el teléfono y la dirección son de ejemplo hasta que cargues los reales.
+
+## Versión descargable (un solo archivo)
+
+`tu-box-chile-demo.html` es la misma demo en un único archivo. Se abre con doble clic en Chrome, Edge o Firefox, funciona sin internet y no contiene credenciales reales. Los datos ficticios se guardan sólo en ese navegador; el botón de reinicio de la demo los vuelve al estado inicial. Para regenerarlo: `npm run build:single`.
