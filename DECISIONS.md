@@ -19,3 +19,9 @@
 | 15 | Cuentas de prueba en Supabase creadas por SQL (dominio `.test`) en vez de registro por email | Evitar envío de emails reales durante el desarrollo |
 | 16 | Las pruebas E2E siempre compilan en modo demo (`dist-e2e`) | No depender de la red ni de datos remotos |
 | 17 | La semilla demo marca su finalización y se rehace si quedó incompleta | Se detectó una semilla parcial al recargar durante la carga |
+| 18 | La categoría se calcula con el volumen exacto y recorriendo Chico → Grande | El redondeo y el orden por precio daban resultados incorrectos en casos límite |
+| 19 | Validación única de configuración (`validateSettings`) para demo y Supabase | Evitar configuraciones incoherentes guardadas por error |
+| 20 | Fecha de recepción: hasta 10 minutos en el futuro y no anterior a la reserva | Evitar errores de carga que alteren vencimientos |
+| 21 | Chequeo diario de vencimientos con pg_cron a las 12:00 UTC | Avisos previos sin depender de que el admin abra el panel |
+| 22 | Demo publicada como página privada de Oty (build `build:demo`, datos en memoria si el navegador no permite guardarlos) | Poder probar sin instalar nada; no es producción ni usa datos reales |
+| 23 | Confirmaciones dentro de la página en lugar de `window.confirm` | Algunos navegadores y vistas embebidas las bloquean |

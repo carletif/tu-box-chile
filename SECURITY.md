@@ -19,7 +19,14 @@
 
 ## Avisos del linter que quedan (justificados)
 - `authenticated_security_definer_function_executable` en las RPC: es intencional; cada función valida usuario, dueño o rol admin internamente.
-- `rls_auto_enable()` ejecutable por anon/authenticated: es una función preexistente del proyecto (no creada por esta app); no se modificó para no tocar elementos ajenos. Se recomienda que Oty la revise.
+- `rls_auto_enable()`: función preexistente del proyecto, de tipo *event trigger* (activa RLS en tablas nuevas). No se puede invocar por la API aunque el linter la marque; no se modificó.
+- `auth_leaked_password_protection`: protección contra contraseñas filtradas apagada; se activa en Authentication (ver HANDOVER.md).
+
+## Revisión de la fase 2
+- Funciones de admin con verificación de rol también en el cliente (el servidor ya lo exigía).
+- Prueba en vivo: escalada de rol por API directa rechazada (42501); un cliente sólo ve su perfil; otro cliente no accede a comprobantes, fotos ni retiros ajenos.
+- La fecha de recepción y la configuración se validan en el servidor o antes de guardar.
+- Las cuentas de prueba usan dominio `.test` y se crearon sin enviar emails.
 
 ## Pendiente antes de producción
 - Revisar en Supabase → Authentication: confirmación de email activada, URL del sitio y redirecciones, SMTP propio, protección contra contraseñas filtradas, límites de tasa.

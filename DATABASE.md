@@ -9,6 +9,9 @@ Migraciones en `supabase/migrations/` (aplicar en orden):
 | `…0300_rls_storage.sql` | Permisos mínimos, RLS en todas las tablas, buckets privados y políticas de Storage |
 | `…0400_config.sql` | Categorías con las tarifas oficiales y configuración inicial (datos bancarios de prueba) |
 | `…0500_hardening.sql` | `search_path` fijo en funciones auxiliares, `is_admin()` sin acceso anónimo |
+| `…0600_classify_exact.sql` | Clasificación con volumen exacto y por tamaño de categoría |
+| `…0700_received_at_check.sql` | La fecha de recepción no puede ser futura ni anterior a la reserva |
+| `…0800_expiry_cron.sql` | Chequeo diario de vencimientos con pg_cron (12:00 UTC); se omite si pg_cron no existe |
 
 ## Tablas
 
@@ -43,4 +46,4 @@ Migraciones en `supabase/migrations/` (aplicar en orden):
 Buckets **privados** `receipts`, `invoices`, `package-photos` (≤10 MB; JPG/PNG/WebP y PDF salvo fotos). Rutas `<customer_id>/<uuid>.<ext>`; el cliente sólo sube y lee en su carpeta; el admin lee todo y sube fotos. Acceso por URL firmada temporal.
 
 ## Estado en el proyecto de desarrollo
-Proyecto "Tu Box Chile" (`jembijrsjnszfehxmrjx`): las 5 migraciones están aplicadas (18-dic-2026). 16 tablas con RLS, 3 buckets privados, 4 políticas de Storage, 3 categorías y 7 claves de configuración. Cuentas ficticias de prueba: `admin@tubox.test`, `ana@tubox.test`, `bruno@tubox.test` (contraseña sólo en `.env.local` local, no versionada).
+Proyecto "Tu Box Chile" (`jembijrsjnszfehxmrjx`): las 8 migraciones están aplicadas (18-dic-2026), con el job `tubox-expiry-check` activo en pg_cron. 16 tablas con RLS, 3 buckets privados, 4 políticas de Storage, 3 categorías y 7 claves de configuración. Cuentas ficticias de prueba: `admin@tubox.test`, `ana@tubox.test`, `bruno@tubox.test` (contraseña sólo en `.env.local` local, no versionada).

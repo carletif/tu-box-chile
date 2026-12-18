@@ -1,11 +1,11 @@
-# Reporte de pruebas — 18 de diciembre de 2026
+# Reporte de pruebas — 18 de diciembre de 2026 (cierre de la fase 2)
 
 Resultados reales de la última corrida en el entorno de desarrollo.
 
 | Suite | Comando | Resultado |
 |---|---|---|
-| Unitarias + integración (dominio y modo demo) | `npm test` | **36 pasadas**, 1 omitida (la de Supabase, que es opcional) |
-| SQL: migraciones + flujos + RLS en Postgres 16 local | `npm run test:sql` | **59 aserciones OK** — "TODAS LAS PRUEBAS SQL PASARON" |
+| Unitarias + integración (dominio y modo demo) | `npm test` | **57 pasadas**, 1 omitida (la de Supabase, que se corre aparte) |
+| SQL: migraciones + flujos + RLS en Postgres 16 local | `npm run test:sql` | **62 verificaciones OK** — "TODAS LAS PRUEBAS SQL PASARON" |
 | E2E Playwright (Chrome, escritorio y Pixel 7) | `npm run test:e2e` | **5 pasadas**, 3 omitidas por diseño (cada prueba corre sólo en su perfil) |
 | Typecheck | `npx tsc -b` | Sin errores |
 | Supabase (desarrollo), verificación por SQL | MCP de Supabase | RLS y RPC verificados (ver abajo) |
@@ -50,3 +50,12 @@ Con Ana, Bruno y Admin ficticios: lectura anónima de tarifas (3.000/6.000/9.000
 - Semilla demo incompleta si se recargaba la página durante la carga → login fallaba. Corregido con marca de finalización.
 - Las E2E tomaban `.env.local` y compilaban en modo Supabase → ahora fuerzan modo demo.
 - Avisos del linter de Supabase (search_path, is_admin anónimo) → migración de endurecimiento.
+
+## Fase 2: casos extremos agregados (todos pasan)
+- Clasificación: volumen 20,0046 L → Mediano; exactamente 20 L → Chico; 80 L y 10 kg → Mediano; 10,01 kg → Grande; 25 kg / lado 100 / suma 200 se admiten; 25,01 kg, lado 100,5 o suma 201 se rechazan; NaN e infinito se rechazan; orden por tamaño aunque cambien los precios.
+- Configuración: se rechazan categorías incoherentes, peso de categoría mayor al límite general, horarios mal escritos, WhatsApp inválido y tipo de cambio cero (también en Supabase en vivo).
+- Pagos: un pago aprobado no se revisa de nuevo ni recibe comprobantes ni cambia de moneda; no se aprueba sin comprobante; cambio de moneda recalcula con el tipo de cambio vigente; la diferencia se puede pagar en ARS.
+- Reservas: no se cancela con el paquete recibido; no se recibe en una reserva cancelada ni un segundo paquete; la fecha de recepción no puede ser futura (también en Supabase en vivo).
+- Renovación de un paquete reclasificado a Mediano cuesta $6.000.
+- Retiros: día deshabilitado, más de 60 días o sin paquetes → rechazado; el cliente puede cancelar y volver a pedir; no se entrega dos veces ni se reconfirma un retiro entregado.
+- Demo portátil: carga, ingreso y navegación con y sin localStorage, sin errores de consola.

@@ -8,3 +8,9 @@
 - Supabase: proyecto de desarrollo verificado vacío; 5 migraciones aplicadas; linter de seguridad revisado; cuentas ficticias creadas; RLS y RPC verificados por SQL.
 - E2E Playwright (escritorio y móvil) pasando; corregida la semilla demo incompleta.
 - Oty permitió el host de Supabase: `npm run test:supabase` pasa (flujo completo) e interfaz admin verificada en modo Supabase. Corregido: el panel admin exige rol también en el cliente.
+
+## 2026-12-18 (fase 2: auditoría, pruebas y optimización)
+- Auditoría contra el prompt maestro: sin funcionalidades faltantes dentro del alcance; ajustes de UX.
+- 21 pruebas nuevas de casos extremos; 4 errores de lógica corregidos (clasificación, configuración, fecha de recepción).
+- Migraciones 0600–0800 aplicadas en Supabase de desarrollo; chequeo diario de vencimientos activo.
+- Demo portátil publicada como página privada y guía sencilla para probarla.

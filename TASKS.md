@@ -14,10 +14,16 @@
 - [x] P8 Notificaciones (plantillas + cola manual de WhatsApp)
 - [x] P9 Documentación
 
+## Hecho en la fase 2
+- [x] Auditoría contra el prompt maestro, casos extremos y revisión de seguridad
+- [x] Clasificación exacta, validación de configuración y de fecha de recepción
+- [x] Chequeo diario de vencimientos (pg_cron)
+- [x] Mejoras de UX en español y celular
+- [x] Demo portátil con guía sencilla (GUIA_DEMO.md)
+
 ## Pendiente
 - [ ] Configurar Authentication en Supabase (URL del sitio, redirecciones, SMTP) — Oty
 - [ ] Cargar datos reales: cuentas bancarias, WhatsApp, dirección, ubicaciones — Oty
 - [ ] Revisión legal de términos y privacidad — Oty
 - [ ] Generar tipos TypeScript desde Supabase y reemplazar `Row = any` en el adaptador
-- [ ] Tarea programada para `admin_run_expiry_check` (pg_cron) en vez de ejecutarla a mano
 - [ ] Code splitting del bundle (aviso de tamaño de Vite)
