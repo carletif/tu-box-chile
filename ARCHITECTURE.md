@@ -62,3 +62,6 @@ importarse y continuar ahí.
 ## Tiempo y zona horaria
 
 Fechas guardadas en UTC (`timestamptz`). La UI muestra la hora de Santiago (`America/Santiago`).
+
+## Estado de Supabase (18-dic-2026)
+Migraciones aplicadas en el proyecto de desarrollo; RLS y RPC verificados por SQL. La app en modo `supabase` no se probó en vivo porque la red del entorno bloquea el host (ver BLOCKERS.md).

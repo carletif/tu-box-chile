@@ -1,32 +1,66 @@
-# React + TypeScript + Vite
+# Tu Box Chile — MVP
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+Plataforma para recibir y guardar temporalmente compras online hechas en Chile por clientes argentinos (principalmente de Mendoza), con retiro presencial en Las Condes, Santiago.
 
-Currently, two official plugins are available:
+> Lema: **Comprá en Chile. Nosotros guardamos tu pedido.**
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+Incluye: página pública (tarifas, calculadora, FAQ, términos provisorios), portal del cliente **Mi Box** y **panel de administración**. Funciona en dos modos:
 
-## React Compiler
+| Modo | Cuándo | Datos |
+|---|---|---|
+| `demo` (por defecto) | Sin configurar nada | Ficticios, guardados sólo en el navegador (localStorage + IndexedDB) |
+| `supabase` | `VITE_DATA_MODE=supabase` + URL + clave pública | Proyecto Supabase con RLS, RPC y Storage privado |
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## Requisitos
 
-## Expanding the Oxlint configuration
+- Node.js 20 o superior (probado con Node 22) y npm.
+- Opcional para pruebas: PostgreSQL 16 (`npm run test:sql`) y Google Chrome (`npm run test:e2e`).
 
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `tsrs` and editing `.oxlintrc.json`:
+## Correr en local (modo demo)
 
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+```bash
+npm install
+npm run dev          # http://localhost:5173
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+Cuentas de demostración (ficticias):
+
+| Rol | Email | Contraseña |
+|---|---|---|
+| Administrador | admin@tubox.demo | Admin1234 |
+| Cliente | ana@demo.com | Demo1234 |
+| Cliente | bruno@demo.com | Demo1234 |
+| Cliente | carla@demo.com | Demo1234 |
+
+En **Admin → Configuración** hay un "reloj de demostración" para adelantar días (simular vencimientos) y un botón para restablecer los datos.
+
+## Conectar con Supabase
+
+1. Aplicar las migraciones de `supabase/migrations/` en orden (ya aplicadas en el proyecto de desarrollo "Tu Box Chile").
+2. Copiar `.env.example` a `.env.local` y completar:
+   ```
+   VITE_DATA_MODE=supabase
+   VITE_SUPABASE_URL=https://<proyecto>.supabase.co
+   VITE_SUPABASE_ANON_KEY=<clave publishable o anon>
+   ```
+   Sólo se usa la clave **pública**. Nunca pongas la `service_role` en el frontend. `.env.local` está en `.gitignore`.
+3. Crear el primer administrador: registrarse normalmente y luego, desde el SQL editor de Supabase,
+   `update public.profiles set role = 'admin' where email = '<tu email>';`
+4. Cargar ubicaciones del depósito (tabla `storage_locations`) y reemplazar los datos bancarios de prueba en Admin → Configuración.
+
+Ver [HANDOVER.md](HANDOVER.md) para la lista completa de lo que hay que configurar.
+
+## Scripts
+
+| Comando | Qué hace |
+|---|---|
+| `npm run dev` | Servidor de desarrollo |
+| `npm run build` | Typecheck + build de producción en `dist/` |
+| `npm test` | Pruebas unitarias y de integración del dominio y del modo demo (Vitest) |
+| `npm run test:sql` | Levanta un Postgres temporal, aplica migraciones y prueba flujos + RLS |
+| `npm run test:e2e` | Pruebas de interfaz con Playwright (escritorio y móvil), siempre en modo demo |
+| `npm run test:supabase` | Prueba el adaptador contra el proyecto Supabase de desarrollo (requiere `.env.local` y red) |
+
+## Documentación
+
+[PROJECT_SPEC](PROJECT_SPEC.md) · [ARCHITECTURE](ARCHITECTURE.md) · [DATABASE](DATABASE.md) · [SECURITY](SECURITY.md) · [DECISIONS](DECISIONS.md) · [TASKS](TASKS.md) · [PROGRESS](PROGRESS.md) · [TEST_REPORT](TEST_REPORT.md) · [BLOCKERS](BLOCKERS.md) · [HANDOVER](HANDOVER.md)

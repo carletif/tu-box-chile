@@ -1,0 +1,21 @@
+# Decisiones tomadas de forma autónoma
+
+| # | Decisión | Motivo |
+|---|---|---|
+| 1 | Vite + React + TypeScript + Tailwind v4 + react-router; Supabase como backend | Pedido en el prompt; compatible con Lovable |
+| 2 | Capa `TuBoxApi` con dos implementaciones (Demo local y Supabase) | Poder usar y probar todo sin credenciales ni servicios pagos |
+| 3 | 1 reserva = 1 paquete | Simplifica cobro por paquete; un paquete rechazado queda como historial y la reserva puede recibir otro |
+| 4 | La tarifa se congela en la reserva (`tariff_snapshot`) | Cambios de tarifa no retroactivos |
+| 5 | Conversión a ARS redondeada hacia arriba al peso entero | Evitar cobrar de menos |
+| 6 | Renovación al precio de la categoría real del paquete (según la tarifa congelada) | Coherente con "se cobra por lo que ocupa" |
+| 7 | El período n+1 empieza donde termina el n, aunque se pague tarde | Evita días gratis |
+| 8 | Retiro: desde mañana hasta 60 días, en franjas configurables (hora de Santiago) | Agenda simple 7 días/semana |
+| 9 | Entrega bloqueada si hay diferencia o renovación impaga, o si venció sin renovar | Regla de "no entregar con saldo" |
+| 10 | Notificaciones como cola con plantillas y clave de deduplicación; envío manual por wa.me | No enviar mensajes reales |
+| 11 | Configuración clave/valor con visibilidad por clave | Datos bancarios sólo para usuarios autenticados |
+| 12 | Rol siempre `customer` al registrarse; primer admin por SQL | No exponer escalada de privilegios |
+| 13 | Datos bancarios, WhatsApp y email de contacto son placeholders marcados | No inventar datos reales |
+| 14 | Términos y condiciones como borrador visible "pendiente de revisión legal" | Pedido explícito |
+| 15 | Cuentas de prueba en Supabase creadas por SQL (dominio `.test`) en vez de registro por email | Evitar envío de emails reales durante el desarrollo |
+| 16 | Las pruebas E2E siempre compilan en modo demo (`dist-e2e`) | No depender de la red ni de datos remotos |
+| 17 | La semilla demo marca su finalización y se rehace si quedó incompleta | Se detectó una semilla parcial al recargar durante la carga |

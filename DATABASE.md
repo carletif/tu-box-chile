@@ -1,0 +1,46 @@
+# Base de datos (Supabase / PostgreSQL)
+
+Migraciones en `supabase/migrations/` (aplicar en orden):
+
+| Archivo | Contenido |
+|---|---|
+| `…0100_schema.sql` | Tablas, restricciones, índices, `pgcrypto` en el esquema `extensions` |
+| `…0200_functions.sql` | Lógica de negocio en funciones (RPC `SECURITY DEFINER`), triggers de perfil y auditoría |
+| `…0300_rls_storage.sql` | Permisos mínimos, RLS en todas las tablas, buckets privados y políticas de Storage |
+| `…0400_config.sql` | Categorías con las tarifas oficiales y configuración inicial (datos bancarios de prueba) |
+| `…0500_hardening.sql` | `search_path` fijo en funciones auxiliares, `is_admin()` sin acceso anónimo |
+
+## Tablas
+
+| Tabla | Para qué |
+|---|---|
+| `profiles` | Perfil 1:1 con `auth.users`; `role` = `customer` \| `admin` (siempre `customer` al registrarse) |
+| `customer_addresses` | Direcciones del cliente |
+| `service_categories` | Chico / Mediano / Grande, límites y precio CLP |
+| `settings` | Clave/valor JSON con visibilidad `public` / `authenticated` / `admin` |
+| `storage_locations` | Ubicaciones del depósito (zona, capacidad en litros) |
+| `reservations` | Reserva (código `TBX-…`), categoría contratada, **foto de la tarifa** (`tariff_snapshot`) congelada |
+| `purchases` | Compra registrada por el cliente (tienda, pedido, tracking, factura) |
+| `packages` | Bulto recibido: medidas, peso, volumen, categoría real, foto, ubicación, estado. Índice único parcial: una reserva tiene a lo sumo un paquete no rechazado |
+| `storage_periods` | Períodos de 30 días (n+1 empieza donde termina n), pagado o no |
+| `payments` | Pagos por concepto: `reserva`, `renovacion`, `diferencia_categoria`; moneda, monto, tipo de cambio |
+| `payment_receipts` | Comprobantes subidos (ruta en Storage privado) |
+| `pickup_requests` / `pickup_request_packages` | Solicitudes de retiro y sus paquetes |
+| `notifications` | Cola de avisos (plantilla + payload, clave de deduplicación), sin envío real |
+| `package_events` | Línea de tiempo del paquete |
+| `audit_logs` | Auditoría (antes/después) de acciones relevantes |
+
+## Funciones RPC (cliente)
+`create_reservation`, `cancel_reservation`, `change_payment_currency`, `attach_receipt`, `register_purchase`, `mark_in_transit`, `request_renewal`, `create_pickup_request`, `cancel_pickup_request`, `package_block_reasons`.
+
+## Funciones RPC (administración; verifican el rol con `require_admin()`)
+`admin_review_payment`, `admin_receive_package`, `admin_move_package`, `admin_confirm_pickup`, `admin_reject_pickup`, `admin_register_delivery`, `admin_run_expiry_check`, `admin_set_notification_status`.
+
+## Funciones puras (calculadora pública)
+`classify_package`, `convert_from_clp` (ARS redondeado hacia arriba).
+
+## Storage
+Buckets **privados** `receipts`, `invoices`, `package-photos` (≤10 MB; JPG/PNG/WebP y PDF salvo fotos). Rutas `<customer_id>/<uuid>.<ext>`; el cliente sólo sube y lee en su carpeta; el admin lee todo y sube fotos. Acceso por URL firmada temporal.
+
+## Estado en el proyecto de desarrollo
+Proyecto "Tu Box Chile" (`jembijrsjnszfehxmrjx`): las 5 migraciones están aplicadas (18-dic-2026). 16 tablas con RLS, 3 buckets privados, 4 políticas de Storage, 3 categorías y 7 claves de configuración. Cuentas ficticias de prueba: `admin@tubox.test`, `ana@tubox.test`, `bruno@tubox.test` (contraseña sólo en `.env.local` local, no versionada).
