@@ -1,6 +1,6 @@
 import type { TuBoxApi } from '../services/api'
 import { DemoApi } from '../services/demo/DemoApi'
-import { BrowserPersistence } from '../services/demo/persistence'
+import { BrowserMemoryPersistence, BrowserPersistence, browserStorageAvailable } from '../services/demo/persistence'
 import { seedDemo } from '../services/demo/seed'
 
 /**
@@ -17,18 +17,28 @@ export async function createApi(): Promise<TuBoxApi> {
     return new SupabaseApi(env.VITE_SUPABASE_URL, env.VITE_SUPABASE_ANON_KEY)
   }
   let seedClock: Date | null = null
-  const api = new DemoApi({ persistence: new BrowserPersistence(), clock: () => seedClock ?? new Date() })
+  const persistent = browserStorageAvailable()
+  const persistence = persistent ? new BrowserPersistence() : new BrowserMemoryPersistence()
+  const api = new DemoApi({ persistence, clock: () => seedClock ?? new Date() })
+  const flag = {
+    get: () => (persistent ? localStorage.getItem(SEED_FLAG) : null),
+    set: (v: string | null) => {
+      if (!persistent) return
+      if (v) localStorage.setItem(SEED_FLAG, v)
+      else localStorage.removeItem(SEED_FLAG)
+    },
+  }
   const originalReset = api.resetAll.bind(api)
   const reseed = async () => {
     // La marca se borra antes y se escribe al terminar: si el navegador recarga a mitad de
     // la carga de datos, la próxima vez se detecta la semilla incompleta y se rehace.
-    localStorage.removeItem(SEED_FLAG)
+    flag.set(null)
     await originalReset()
     await seedDemo(api, (d) => (seedClock = d))
     seedClock = null
-    localStorage.setItem(SEED_FLAG, '1')
+    flag.set('1')
   }
-  if (api.isEmpty() || localStorage.getItem(SEED_FLAG) !== '1') await reseed()
+  if (api.isEmpty() || flag.get() !== '1') await reseed()
   api.resetAll = reseed
   return api
 }

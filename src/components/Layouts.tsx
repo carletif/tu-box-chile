@@ -7,6 +7,7 @@ import { Badge, buttonClass, cx, Loading } from './ui'
 
 function DemoBanner() {
   const { api } = useApp()
+  useLocation() // se vuelve a dibujar al navegar (p. ej. después de adelantar el reloj)
   if (api.mode !== 'demo') return null
   const offset = api.admin.getClockOffsetDays?.() ?? 0
   return (
@@ -165,7 +166,7 @@ function UserMenu() {
       <span className="hidden text-sm text-slate-600 sm:inline">
         {user?.firstName} {user?.lastName}
       </span>
-      {user?.role === 'admin' && <Badge tone="info">Admin</Badge>}
+      {user?.role === 'admin' && <span className="hidden sm:inline-flex"><Badge tone="info">Admin</Badge></span>}
       <button
         className={buttonClass('secondary', 'sm')}
         onClick={async () => {

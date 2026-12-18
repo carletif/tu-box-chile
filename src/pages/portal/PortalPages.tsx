@@ -186,7 +186,7 @@ export function NewReservationPage() {
         </div>
         {currency === 'ARS' && (
           <p className="mt-2 text-sm text-slate-600">
-            Tipo de cambio: 1 CLP = {settings.arsPerClp} ARS (actualizado el {formatDate(settings.arsRateUpdatedAt)}). El importe queda fijado al crear la reserva.
+            Tipo de cambio: 1 CLP = {settings.arsPerClp.toLocaleString('es-AR', { maximumFractionDigits: 4 })} ARS (actualizado el {formatDate(settings.arsRateUpdatedAt)}). El importe queda fijado al crear la reserva.
           </p>
         )}
       </fieldset>
@@ -281,6 +281,7 @@ export function ReservationDetailPage() {
   const [editPurchase, setEditPurchase] = useState(false)
   const [renewCurrency, setRenewCurrency] = useState<Currency>('ARS')
   const act = useActionError()
+  const [confirmCancel, setConfirmCancel] = useState(false)
   const navigate = useNavigate()
   if (loading && !b) return <Loading />
   if (error) return <Alert tone="danger">{error}</Alert>
@@ -459,21 +460,32 @@ export function ReservationDetailPage() {
             <h2 className="mb-4 font-bold">Historial</h2>
             <Timeline events={b.events} />
           </Card>
-          {canCancel && (
-            <Button
-              variant="ghost"
-              block
-              onClick={() =>
-                act.run(async () => {
-                  if (!window.confirm('¿Cancelar esta reserva?')) return
-                  await api.cancelReservation(r.id)
-                  navigate('/mi-box')
-                })
-              }
-            >
-              Cancelar reserva
-            </Button>
-          )}
+          {canCancel &&
+            (confirmCancel ? (
+              <Card className="ring-red-200">
+                <p className="mb-3 text-sm">¿Seguro que querés cancelar esta reserva?</p>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    variant="danger"
+                    onClick={() =>
+                      act.run(async () => {
+                        await api.cancelReservation(r.id)
+                        navigate('/mi-box')
+                      })
+                    }
+                  >
+                    Sí, cancelar
+                  </Button>
+                  <Button variant="ghost" onClick={() => setConfirmCancel(false)}>
+                    No, volver
+                  </Button>
+                </div>
+              </Card>
+            ) : (
+              <Button variant="ghost" block onClick={() => setConfirmCancel(true)}>
+                Cancelar reserva
+              </Button>
+            ))}
         </aside>
       </div>
     </>

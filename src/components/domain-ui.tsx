@@ -63,6 +63,7 @@ export function DaysLeft({ days }: { days?: number }) {
 export function FileLink({ fileId, label }: { fileId: string; label: string }) {
   const { api } = useApp()
   const [err, setErr] = useState<string | null>(null)
+  const [fallback, setFallback] = useState<string | null>(null)
   return (
     <span>
       <button
@@ -71,7 +72,9 @@ export function FileLink({ fileId, label }: { fileId: string; label: string }) {
         onClick={async () => {
           try {
             const url = await api.getFileUrl(fileId)
-            window.open(url, '_blank', 'noopener')
+            // Si el navegador bloquea la ventana nueva, se ofrece un enlace directo.
+            const w = window.open(url, '_blank', 'noopener')
+            if (!w) setFallback(url)
           } catch (e) {
             setErr(e instanceof Error ? e.message : 'No disponible')
           }
@@ -79,6 +82,11 @@ export function FileLink({ fileId, label }: { fileId: string; label: string }) {
       >
         {label}
       </button>
+      {fallback && (
+        <a href={fallback} target="_blank" rel="noopener noreferrer" className="ml-2 text-xs font-semibold text-brand-700 underline">
+          Abrir archivo
+        </a>
+      )}
       {err && <span className="ml-2 text-xs text-red-700">{err}</span>}
     </span>
   )
@@ -98,6 +106,12 @@ export function PrivateImage({ fileId, alt, className }: { fileId: string; alt: 
   return <img src={url} alt={alt} className={`object-cover ${className}`} />
 }
 
+const CATEGORY_NAMES: Record<string, string> = { CHICO: 'Chico', MEDIANO: 'Mediano', GRANDE: 'Grande' }
+/** Los eventos guardan el código de categoría (CHICO…); en pantalla se muestra el nombre. */
+function readableCategories(text: string) {
+  return text.replace(/\b(CHICO|MEDIANO|GRANDE)\b/g, (c) => CATEGORY_NAMES[c])
+}
+
 export function Timeline({ events }: { events: PackageEvent[] }) {
   if (!events.length) return <p className="text-sm text-slate-500">Sin movimientos todavía.</p>
   return (
@@ -105,7 +119,7 @@ export function Timeline({ events }: { events: PackageEvent[] }) {
       {[...events].reverse().map((e) => (
         <li key={e.id} className="relative">
           <span aria-hidden className="absolute -left-[27px] top-1 h-3 w-3 rounded-full border-2 border-white bg-brand-500 ring-2 ring-brand-200" />
-          <p className="text-sm text-slate-900">{e.message}</p>
+          <p className="text-sm text-slate-900">{readableCategories(e.message)}</p>
           <p className="text-xs text-slate-500">{formatDateTime(e.createdAt)}</p>
         </li>
       ))}

@@ -50,6 +50,29 @@ export class MemoryPersistence implements Persistence {
   }
 }
 
+/** Memoria + URLs blob: para navegadores sin localStorage/IndexedDB (p. ej. vistas embebidas). */
+export class BrowserMemoryPersistence extends MemoryPersistence {
+  private urls = new Map<string, string>()
+  fileUrl(f: StoredFile) {
+    const cached = this.urls.get(f.id)
+    if (cached) return cached
+    const url = URL.createObjectURL(f.blob)
+    this.urls.set(f.id, url)
+    return url
+  }
+}
+
+/** true si el navegador permite guardar datos (localStorage e IndexedDB). */
+export function browserStorageAvailable(): boolean {
+  try {
+    localStorage.setItem('tubox.probe', '1')
+    localStorage.removeItem('tubox.probe')
+    return typeof indexedDB !== 'undefined'
+  } catch {
+    return false
+  }
+}
+
 const DB_KEY = 'tubox.demo.db.v1'
 const SESSION_KEY = 'tubox.demo.session'
 const IDB_NAME = 'tubox-demo-files'

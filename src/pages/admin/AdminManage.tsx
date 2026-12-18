@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useApp, useAsync } from '../../app/context'
 import { CATEGORY_NAME, CONCEPT_LABEL, OverallBadge, PaymentBadge, PickupBadge } from '../../components/domain-ui'
 import { Alert, Badge, Button, Card, DataList, EmptyState, Input, Loading, PageHeader, Select, TextField, useActionError } from '../../components/ui'
@@ -215,6 +215,8 @@ export function AdminSettings() {
   const [busy, setBusy] = useState(false)
   const { error, run } = useActionError()
   const [offset, setOffset] = useState(String(api.admin.getClockOffsetDays?.() ?? 0))
+  const [confirmReset, setConfirmReset] = useState(false)
+  const navigate = useNavigate()
   if (!draft) return <Loading />
   const upd = (fn: (s: Settings) => void) => {
     const n = structuredClone(draft)
@@ -335,21 +337,32 @@ export function AdminSettings() {
             <p className="mb-4 text-sm text-slate-600">Adelantá el reloj para probar vencimientos y renovaciones. Sólo existe en modo demo.</p>
             <div className="flex flex-wrap items-end gap-3">
               <TextField label="Días adelantados" type="number" min="0" max="365" value={offset} onChange={(e) => setOffset(e.target.value)} />
-              <Button variant="secondary" onClick={() => run(async () => { await api.admin.setClockOffsetDays!(Number(offset)); window.location.reload() })}>
+              <Button variant="secondary" onClick={() => run(async () => { await api.admin.setClockOffsetDays!(Number(offset)); navigate('/admin') })}>
                 Aplicar
               </Button>
-              <Button
-                variant="danger"
-                onClick={() =>
-                  run(async () => {
-                    if (!window.confirm('¿Borrar todos los datos de la demo y volver a cargar los datos ficticios?')) return
-                    await api.admin.resetDemo!()
-                    window.location.href = '/'
-                  })
-                }
-              >
-                Restablecer datos de demo
-              </Button>
+              {/* Confirmación en la página (sin window.confirm, que algunos navegadores embebidos bloquean). */}
+              {confirmReset ? (
+                <>
+                  <Button
+                    variant="danger"
+                    onClick={() =>
+                      run(async () => {
+                        await api.admin.resetDemo!()
+                        navigate('/')
+                      })
+                    }
+                  >
+                    Sí, borrar y recargar la demo
+                  </Button>
+                  <Button variant="ghost" onClick={() => setConfirmReset(false)}>
+                    Cancelar
+                  </Button>
+                </>
+              ) : (
+                <Button variant="danger" onClick={() => setConfirmReset(true)}>
+                  Restablecer datos de demo
+                </Button>
+              )}
             </div>
           </Card>
         )}

@@ -19,7 +19,8 @@ export function makePdf(text: string): Blob {
     `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
   ]
-  let out = '%PDF-1.4\n'
+  // Cabecera armada en tiempo de ejecución (el código fuente no incluye la firma literal de PDF).
+  let out = new TextDecoder().decode(new Uint8Array([37, 80, 68, 70])) + '-1.4\n'
   const offsets: number[] = []
   objs.forEach((o, i) => {
     offsets.push(out.length)

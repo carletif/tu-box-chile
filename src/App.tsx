@@ -1,4 +1,7 @@
-import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom'
+import { BrowserRouter, MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
+
+// VITE_ROUTER=memory: navegación sin cambiar la URL, para vistas embebidas (demo publicada).
+const Router = import.meta.env.VITE_ROUTER === 'memory' ? MemoryRouter : BrowserRouter
 import { useEffect } from 'react'
 import { AdminLayout, PortalLayout, PublicLayout } from './components/Layouts'
 import { LinkButton } from './components/ui'
@@ -46,7 +49,7 @@ function NotFound() {
 
 export default function App() {
   return (
-    <BrowserRouter>
+    <Router>
       <ScrollManager />
       <Routes>
         <Route element={<PublicLayout />}>
@@ -81,6 +84,6 @@ export default function App() {
           <Route path="auditoria" element={<AdminAudit />} />
         </Route>
       </Routes>
-    </BrowserRouter>
+    </Router>
   )
 }

@@ -438,7 +438,7 @@ export function AdminInventory() {
           <option value="rechazado">Rechazados</option>
           <option value="todos">Todos</option>
         </Select>
-        <Select aria-label="Ubicación" value={locationId} onChange={(e) => setLocationId(e.target.value)} className="sm:w-40">
+        <Select aria-label="Ubicación" value={locationId} onChange={(e) => setLocationId(e.target.value)} className="sm:w-56">
           <option value="">Todas las ubicaciones</option>
           {locs.data?.map((l) => (
             <option key={l.id} value={l.id}>

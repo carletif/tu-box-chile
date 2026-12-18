@@ -214,19 +214,34 @@ export function FileField({
   required?: boolean
   capture?: boolean
 }) {
+  // Selector de archivo con textos en español (el control nativo muestra "Choose File" según el idioma del navegador).
+  const [name, setName] = useState('')
   return (
     <Field label={label} hint={hint ?? 'JPG, PNG, WEBP o PDF. Máximo 10 MB.'} required={required}>
       {(id, d) => (
-        <input
-          id={id}
-          aria-describedby={d}
-          type="file"
-          accept={accept}
-          required={required}
-          {...(capture ? { capture: 'environment' as const } : {})}
-          onChange={(e) => onFile(e.target.files?.[0] ?? null)}
-          className="block w-full text-sm text-slate-700 file:mr-3 file:rounded-lg file:border-0 file:bg-brand-50 file:px-3 file:py-2 file:font-semibold file:text-brand-800 hover:file:bg-brand-100"
-        />
+        <div className="flex flex-wrap items-center gap-3">
+          <input
+            id={id}
+            aria-describedby={d}
+            type="file"
+            accept={accept}
+            required={required}
+            {...(capture ? { capture: 'environment' as const } : {})}
+            onChange={(e) => {
+              const f = e.target.files?.[0] ?? null
+              setName(f?.name ?? '')
+              onFile(f)
+            }}
+            className="peer sr-only"
+          />
+          <label
+            htmlFor={id}
+            className="cursor-pointer rounded-lg bg-brand-50 px-3 py-2 text-sm font-semibold text-brand-800 hover:bg-brand-100 peer-focus-visible:ring-2 peer-focus-visible:ring-brand-500"
+          >
+            {name ? 'Cambiar archivo' : 'Elegir archivo'}
+          </label>
+          <span className="min-w-0 truncate text-sm text-slate-600">{name || 'Ningún archivo seleccionado'}</span>
+        </div>
       )}
     </Field>
   )
