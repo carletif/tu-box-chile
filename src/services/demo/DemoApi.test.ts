@@ -374,3 +374,119 @@ describe('dashboard', () => {
     expect(d.occupancyPct).toBe(1)
   })
 })
+
+describe('casos extremos (fase 2)', () => {
+  it('un pago aprobado no se puede volver a revisar ni recibir comprobantes', async () => {
+    const { pay } = await approvedReservation()
+    await asAdmin()
+    await expectError(api.admin.reviewPayment(pay.id, { approve: false, notes: 'x' }), 'conflict')
+    await api.signIn('ana@test.com', PW)
+    await expectError(api.uploadReceipt(pay.id, pdf(), 'otra.pdf'), 'conflict')
+    await expectError(api.changePaymentCurrency(pay.id, 'ARS'), 'conflict')
+  })
+
+  it('no se aprueba un pago sin comprobante', async () => {
+    await api.signUp(customer('ana@test.com'))
+    const r = await api.createReservation({ categoryCode: 'CHICO', currency: 'CLP' })
+    const pay = (await api.getReservation(r.id)).payments[0]
+    await asAdmin()
+    await expectError(api.admin.reviewPayment(pay.id, { approve: true }), 'conflict')
+  })
+
+  it('cambio de moneda recalcula el importe con el tipo de cambio vigente', async () => {
+    await api.signUp(customer('ana@test.com'))
+    const r = await api.createReservation({ categoryCode: 'MEDIANO', currency: 'CLP' })
+    const pay = (await api.getReservation(r.id)).payments[0]
+    const p2 = await api.changePaymentCurrency(pay.id, 'ARS')
+    expect(p2).toMatchObject({ currency: 'ARS', amount: 9000, amountClp: 6000 })
+  })
+
+  it('no se puede cancelar una reserva con el paquete ya recibido', async () => {
+    const { r } = await approvedReservation()
+    await receive(r.id)
+    await api.signIn('ana@test.com', PW)
+    await expectError(api.cancelReservation(r.id), 'conflict')
+  })
+
+  it('no se recibe un paquete en una reserva cancelada', async () => {
+    await api.signUp(customer('ana@test.com'))
+    const r = await api.createReservation({ categoryCode: 'CHICO', currency: 'CLP' })
+    await api.cancelReservation(r.id)
+    await asAdmin()
+    const loc = (await api.admin.listLocations())[0]
+    await expect(api.admin.receivePackage({ reservationId: r.id, locationId: loc.id, weightKg: 1, lengthCm: 10, widthCm: 10, heightCm: 10 })).rejects.toBeInstanceOf(ApiError)
+  })
+
+  it('no se recibe un segundo paquete en la misma reserva', async () => {
+    const { r } = await approvedReservation()
+    await receive(r.id)
+    await expectError(receive(r.id).then(() => undefined), 'conflict')
+  })
+
+  it('no acepta fecha de recepción futura', async () => {
+    const { r } = await approvedReservation()
+    await asAdmin()
+    const loc = (await api.admin.listLocations())[0]
+    await expectError(
+      api.admin.receivePackage({ reservationId: r.id, locationId: loc.id, weightKg: 1, lengthCm: 10, widthCm: 10, heightCm: 10, receivedAt: '2027-01-30T10:00:00Z' }).then(() => undefined),
+      'validation',
+    )
+  })
+
+  it('renovación de un paquete reclasificado se cobra a la categoría real', async () => {
+    const { r } = await approvedReservation()
+    const res = await receive(r.id, { weightKg: 7, lengthCm: 30, widthCm: 30, heightCm: 30 }) // Mediano
+    expect(res.differencePayment?.amountClp).toBe(3000)
+    await api.signIn('ana@test.com', PW)
+    const ren = await api.requestRenewal(res.pkg.id, 'CLP')
+    expect(ren.amountClp).toBe(6000)
+  })
+
+  it('la diferencia de categoría también se puede pagar en ARS', async () => {
+    const { r } = await approvedReservation()
+    const res = await receive(r.id, { weightKg: 12, lengthCm: 30, widthCm: 30, heightCm: 30 }) // Grande
+    await api.signIn('ana@test.com', PW)
+    const p = await api.changePaymentCurrency(res.differencePayment!.id, 'ARS')
+    expect(p).toMatchObject({ amountClp: 6000, amount: 9000 })
+  })
+
+  it('pedido de retiro: día deshabilitado, más de 60 días, paquete ajeno o vacío', async () => {
+    const { r } = await approvedReservation()
+    const { pkg } = await receive(r.id)
+    await asAdmin()
+    const s = await api.getSettings()
+    await api.admin.updateSettings({ pickupHours: s.pickupHours.map((h) => (h.weekday === 6 ? { ...h, enabled: false } : h)) })
+    await api.signIn('ana@test.com', PW)
+    await expectError(api.createPickupRequest({ packageIds: [pkg.id], date: '2026-12-12', slot: '10:00-11:00' }), 'validation') // sábado
+    await expectError(api.createPickupRequest({ packageIds: [pkg.id], date: '2027-03-01', slot: '10:00-11:00' }), 'validation')
+    await expectError(api.createPickupRequest({ packageIds: [], date: '2026-12-14', slot: '10:00-11:00' }), 'validation')
+  })
+
+  it('el cliente puede cancelar su solicitud de retiro y pedir otra', async () => {
+    const { r } = await approvedReservation()
+    const { pkg } = await receive(r.id)
+    await api.signIn('ana@test.com', PW)
+    const pk = await api.createPickupRequest({ packageIds: [pkg.id], date: '2026-12-14', slot: '10:00-11:00' })
+    await api.cancelPickupRequest(pk.id)
+    await api.createPickupRequest({ packageIds: [pkg.id], date: '2026-12-15', slot: '10:00-11:00' })
+  })
+
+  it('no se entrega dos veces el mismo retiro', async () => {
+    const { r } = await approvedReservation()
+    const { pkg } = await receive(r.id)
+    await api.signIn('ana@test.com', PW)
+    const pk = await api.createPickupRequest({ packageIds: [pkg.id], date: '2026-12-14', slot: '10:00-11:00' })
+    await asAdmin()
+    await api.admin.confirmPickup(pk.id, {})
+    await api.admin.registerDelivery(pk.id, { receiverName: 'Ana', receiverDocument: '30111222' })
+    await expectError(api.admin.registerDelivery(pk.id, { receiverName: 'Ana', receiverDocument: '30111222' }), 'conflict')
+    await expectError(api.admin.confirmPickup(pk.id, {}), 'conflict')
+  })
+
+  it('el admin no puede guardar una configuración incoherente', async () => {
+    await asAdmin()
+    const s = await api.getSettings()
+    await expectError(api.admin.updateSettings({ categories: s.categories.map((c) => (c.code === 'CHICO' ? { ...c, maxLiters: 200 } : c)) }), 'validation')
+    expect((await api.getSettings()).categories.find((c) => c.code === 'CHICO')?.maxLiters).toBe(20)
+  })
+})

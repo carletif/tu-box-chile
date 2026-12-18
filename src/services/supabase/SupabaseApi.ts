@@ -9,7 +9,7 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { defaultSettings } from '../../domain/defaults'
 import { formatDate, formatMoney } from '../../domain/format'
 import { renderTemplate, type TemplateVars } from '../../domain/notifications'
-import { maxPeriods } from '../../domain/pricing'
+import { maxPeriods, validateSettings } from '../../domain/pricing'
 import { daysRemaining, deriveOverallStatus, packageBalance, paidUntil } from '../../domain/storage'
 import type {
   AuditLog,
@@ -724,6 +724,8 @@ export class SupabaseApi implements TuBoxApi {
     updateSettings: async (patch: Partial<Settings>) => {
       const cur = await this.getSettings()
       const next = { ...cur, ...patch }
+      const errs = validateSettings(next)
+      if (errs.length) throw new ApiError('validation', errs.join(' '))
       for (const c of next.categories) {
         await this.q(this.sb.from('service_categories').update({ price_clp: c.priceClp, max_weight_kg: c.maxWeightKg, max_liters: c.maxLiters }).eq('code', c.code).select())
       }

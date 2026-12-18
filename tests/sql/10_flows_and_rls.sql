@@ -227,4 +227,9 @@ select tests.ok((select count(*) from public.storage_periods where package_id = 
 select tests.expect_error(format('select public.request_renewal(%L, %L)', :'pkg2', 'CLP'), '55000', 'no se supera el máximo de 120 días');
 reset role;
 
+-- ── clasificación: casos límite ──
+select tests.ok((select category from public.classify_package(1, 27.1, 27.1, 27.24, (select jsonb_build_object('categories', jsonb_agg(jsonb_build_object('code', code, 'maxWeightKg', max_weight_kg, 'maxLiters', max_liters, 'priceClp', price_clp))) from public.service_categories), '{"maxWeightKg":25,"maxSideCm":100,"maxSumCm":200}')) = 'MEDIANO', 'clasificación: 20,0046 L no entra en Chico');
+select tests.ok((select category from public.classify_package(1, 20, 20, 50, (select jsonb_build_object('categories', jsonb_agg(jsonb_build_object('code', code, 'maxWeightKg', max_weight_kg, 'maxLiters', max_liters, 'priceClp', price_clp))) from public.service_categories), '{"maxWeightKg":25,"maxSideCm":100,"maxSumCm":200}')) = 'CHICO', 'clasificación: exactamente 20 L es Chico');
+select tests.ok((select cardinality(violations) from public.classify_package(null, 20, 20, 50, '{"categories":[]}', '{"maxWeightKg":25,"maxSideCm":100,"maxSumCm":200}')) = 1, 'clasificación: peso nulo se rechaza');
+
 \echo 'TODAS LAS PRUEBAS SQL PASARON'

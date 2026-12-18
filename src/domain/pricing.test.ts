@@ -7,6 +7,7 @@ import {
   convertFromClp,
   maxPeriods,
   takeTariffSnapshot,
+  validateSettings,
   volumeLiters,
 } from './pricing'
 
@@ -88,5 +89,50 @@ describe('moneda y diferencias', () => {
   })
   it('máximo de 4 períodos de 30 días (120 días)', () => {
     expect(maxPeriods(takeTariffSnapshot(s, new Date()))).toBe(4)
+  })
+})
+
+describe('casos límite (fase 2)', () => {
+  it('no redondea el volumen a favor de una categoría más chica', () => {
+    // 27,1 × 27,1 × 27,24 cm = 20.004,6 cm³ → supera los 20 L del Chico
+    expect(cls(1, 27.1, 27.1, 27.24)).toMatchObject({ ok: true, category: 'MEDIANO' })
+    expect(cls(1, 20, 20, 50)).toMatchObject({ ok: true, category: 'CHICO' }) // exactamente 20 L
+  })
+  it('límites exactos se admiten', () => {
+    expect(cls(5, 10, 10, 10)).toMatchObject({ category: 'CHICO' })
+    expect(cls(10, 40, 40, 50)).toMatchObject({ category: 'MEDIANO' }) // 80 L y 10 kg
+    expect(cls(10.01, 10, 10, 10)).toMatchObject({ category: 'GRANDE' })
+    expect(cls(25, 100, 50, 50)).toMatchObject({ ok: true }) // 25 kg, lado 100, suma 200
+    expect(cls(25.01, 10, 10, 10)).toMatchObject({ ok: false })
+    expect(cls(1, 100.5, 10, 10)).toMatchObject({ ok: false })
+    expect(cls(1, 90, 60, 51)).toMatchObject({ ok: false }) // suma 201
+  })
+  it('rechaza valores no numéricos', () => {
+    expect(cls(Number.NaN, 10, 10, 10)).toMatchObject({ ok: false })
+    expect(cls(1, Number.POSITIVE_INFINITY, 10, 10)).toMatchObject({ ok: false })
+  })
+  it('ordena las categorías por tamaño, no por precio', () => {
+    const cats = s.categories.map((c) => (c.code === 'CHICO' ? { ...c, priceClp: 99999 } : c))
+    expect(classifyPackage({ weightKg: 1, lengthCm: 10, widthCm: 10, heightCm: 10 }, cats, s.limits)).toMatchObject({ category: 'CHICO' })
+  })
+})
+
+describe('validación de configuración', () => {
+  it('acepta la configuración por defecto', () => {
+    expect(validateSettings(s)).toEqual([])
+  })
+  it('rechaza categorías desordenadas o fuera de los límites', () => {
+    const bad = { ...s, categories: s.categories.map((c) => (c.code === 'CHICO' ? { ...c, maxWeightKg: 12 } : c)) }
+    expect(validateSettings(bad).join(' ')).toMatch(/Chico/)
+    const heavy = { ...s, categories: s.categories.map((c) => (c.code === 'GRANDE' ? { ...c, maxWeightKg: 40 } : c)) }
+    expect(validateSettings(heavy).length).toBeGreaterThan(0)
+  })
+  it('rechaza horarios con formato inválido', () => {
+    const bad = { ...s, pickupHours: s.pickupHours.map((h, i) => (i === 1 ? { ...h, slots: ['10-11', '18:00-17:00'] } : h)) }
+    expect(validateSettings(bad).length).toBe(2)
+  })
+  it('rechaza WhatsApp de contacto inválido y tipo de cambio cero', () => {
+    expect(validateSettings({ ...s, contact: { ...s.contact, whatsapp: '+56 9' } }).length).toBe(1)
+    expect(validateSettings({ ...s, arsPerClp: 0 }).length).toBe(1)
   })
 })

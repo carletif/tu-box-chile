@@ -67,9 +67,12 @@ export function classifyPackage(
   const vol = volumeLiters(m.lengthCm, m.widthCm, m.heightCm)
   const violations = checkGeneralLimits(m, limits)
   if (violations.length) return { ok: false, volumeLiters: vol, violations }
-  const sorted = [...categories].sort((a, b) => a.priceClp - b.priceClp)
+  // Se compara con el volumen exacto (cm³), no con el redondeado, para no favorecer una categoría
+  // más chica. Las categorías se recorren por tamaño (Chico → Grande), no por precio.
+  const cm3 = m.lengthCm * m.widthCm * m.heightCm
+  const sorted = [...categories].sort((a, b) => categoryRank(a.code) - categoryRank(b.code))
   const found = sorted.find(
-    (c) => m.weightKg <= c.maxWeightKg && (c.maxLiters === null || vol <= c.maxLiters),
+    (c) => m.weightKg <= c.maxWeightKg && (c.maxLiters === null || cm3 <= c.maxLiters * 1000),
   )
   if (!found) {
     return {
@@ -131,6 +134,40 @@ export function takeTariffSnapshot(s: Settings, now: Date): TariffSnapshot {
       priceClp,
     })),
   }
+}
+
+const SLOT = /^([01]\d|2[0-3]):([0-5]\d)-([01]\d|2[0-3]):([0-5]\d)$/
+
+/** Valida la configuración antes de guardarla. Devuelve los errores (vacío = válida). */
+export function validateSettings(s: Settings): string[] {
+  const errs: string[] = []
+  const pos = (x: unknown) => typeof x === 'number' && Number.isFinite(x) && x > 0
+  if (!pos(s.arsPerClp)) errs.push('El tipo de cambio debe ser mayor que cero.')
+  if (!(pos(s.limits.maxWeightKg) && pos(s.limits.maxSideCm) && pos(s.limits.maxSumCm))) errs.push('Límites generales inválidos.')
+  if (s.limits.maxSideCm > s.limits.maxSumCm) errs.push('El lado máximo no puede superar la suma máxima.')
+  const cats = [...s.categories].sort((a, b) => categoryRank(a.code) - categoryRank(b.code))
+  cats.forEach((c, i) => {
+    if (!Number.isInteger(c.priceClp) || c.priceClp <= 0) errs.push(`Tarifa inválida para ${c.name}.`)
+    if (!pos(c.maxWeightKg) || c.maxWeightKg > s.limits.maxWeightKg) errs.push(`Peso máximo inválido para ${c.name} (debe ser mayor que 0 y no superar el límite general).`)
+    if (c.maxLiters !== null && !pos(c.maxLiters)) errs.push(`Volumen máximo inválido para ${c.name}.`)
+    const prev = cats[i - 1]
+    if (prev) {
+      const prevLiters = prev.maxLiters ?? Number.POSITIVE_INFINITY
+      const liters = c.maxLiters ?? Number.POSITIVE_INFINITY
+      if (c.maxWeightKg < prev.maxWeightKg || liters < prevLiters) errs.push(`${prev.name} no puede admitir más peso o volumen que ${c.name}.`)
+    }
+  })
+  if (!Number.isInteger(s.periodDays) || s.periodDays <= 0 || !Number.isInteger(s.maxStorageDays) || s.maxStorageDays < s.periodDays) errs.push('Plazos inválidos.')
+  if (!Number.isInteger(s.expiryNoticeDays) || s.expiryNoticeDays < 0 || s.expiryNoticeDays >= s.periodDays) errs.push('Aviso de vencimiento inválido.')
+  if (!pos(s.warehouseCapacityLiters)) errs.push('Capacidad de bodega inválida.')
+  for (const h of s.pickupHours) {
+    for (const slot of h.slots) {
+      const m = SLOT.exec(slot)
+      if (!m || `${m[1]}:${m[2]}` >= `${m[3]}:${m[4]}`) errs.push(`Horario inválido: "${slot}". Usá el formato 10:00-11:00.`)
+    }
+  }
+  if (!/^\d{8,15}$/.test(s.contact.whatsapp)) errs.push('El WhatsApp de contacto debe tener sólo números, con código de país (8 a 15 dígitos).')
+  return errs
 }
 
 export function maxPeriods(t: Pick<TariffSnapshot, 'periodDays' | 'maxStorageDays'>): number {

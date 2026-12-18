@@ -12,6 +12,7 @@ import {
   maxPeriods,
   priceFor,
   takeTariffSnapshot,
+  validateSettings,
 } from '../../domain/pricing'
 import {
   addDays,
@@ -945,6 +946,9 @@ export class DemoApi implements TuBoxApi {
       if (input.locationId && !this.db.locations.some((l) => l.id === input.locationId && l.active))
         throw new ApiError('validation', 'Ubicación inválida.')
       const receivedAt = input.receivedAt ? new Date(input.receivedAt).toISOString() : this.now().toISOString()
+      if (Number.isNaN(Date.parse(receivedAt)) || Date.parse(receivedAt) > this.now().getTime() + 10 * 60_000)
+        throw new ApiError('validation', 'La fecha de recepción no puede ser futura.')
+      if (receivedAt < r.createdAt) throw new ApiError('validation', 'La fecha de recepción no puede ser anterior a la reserva.')
       const cls = classifyPackage(input, r.tariff.categories, this.db.settings.limits)
       const photoFileId = photo ? await this.storeFile(r.customerId, photo.file, photo.name) : undefined
       const pkg: Package = {
@@ -1176,15 +1180,7 @@ export class DemoApi implements TuBoxApi {
     updateSettings: async (patch: Partial<Settings>) => {
       this.requireAdmin()
       const next: Settings = { ...this.db.settings, ...structuredClone(patch) }
-      const errs: string[] = []
-      if (!(next.arsPerClp > 0)) errs.push('El tipo de cambio debe ser mayor que cero.')
-      next.categories.forEach((c) => {
-        if (!Number.isInteger(c.priceClp) || c.priceClp <= 0) errs.push(`Tarifa inválida para ${c.name}.`)
-        if (!(c.maxWeightKg > 0)) errs.push(`Peso inválido para ${c.name}.`)
-      })
-      if (!(next.limits.maxWeightKg > 0 && next.limits.maxSideCm > 0 && next.limits.maxSumCm > 0)) errs.push('Límites inválidos.')
-      if (!(next.periodDays > 0) || !(next.maxStorageDays >= next.periodDays)) errs.push('Plazos inválidos.')
-      if (!(next.expiryNoticeDays >= 0 && next.expiryNoticeDays < next.periodDays)) errs.push('Aviso de vencimiento inválido.')
+      const errs = validateSettings(next)
       if (errs.length) throw new ApiError('validation', errs.join(' '))
       if (patch.arsPerClp !== undefined && patch.arsPerClp !== this.db.settings.arsPerClp) next.arsRateUpdatedAt = this.now().toISOString()
       this.audit('settings.update', 'settings', 'global', { before: this.db.settings, after: next } as Record<string, unknown>)

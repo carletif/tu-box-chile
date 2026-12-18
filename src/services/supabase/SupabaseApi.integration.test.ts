@@ -95,6 +95,14 @@ describe.skipIf(!enabled)('Supabase (proyecto de desarrollo, datos ficticios)', 
 
     // Recepción: supera la categoría contratada → diferencia de $6.000 (GRANDE)
     const loc = (await admin.admin.listLocations())[0]
+    await expectError(
+      admin.admin.receivePackage({ reservationId: r.id, weightKg: 1, lengthCm: 10, widthCm: 10, heightCm: 10, receivedAt: new Date(Date.now() + 3 * 86_400_000).toISOString() }),
+      ['validation'],
+    )
+    // Configuración incoherente: rechazada antes de guardar
+    const cur = await admin.getSettings()
+    await expectError(admin.admin.updateSettings({ categories: cur.categories.map((c) => (c.code === 'CHICO' ? { ...c, maxLiters: 500 } : c)) }), ['validation'])
+    expect((await admin.getSettings()).categories.find((c) => c.code === 'CHICO')?.maxLiters).toBe(20)
     const rec = await admin.admin.receivePackage(
       { reservationId: r.id, weightKg: 12, lengthCm: 50, widthCm: 40, heightCm: 30, locationId: loc.id },
       { file: jpg(), name: 'foto.jpg' },
