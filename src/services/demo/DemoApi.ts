@@ -1240,6 +1240,7 @@ export class DemoApi implements TuBoxApi {
     const id = uid()
     await this.p.putFile({ id, ownerId, name, mimeType: blob.type, size: blob.size, blob })
     this.db.fileOwners[id] = ownerId
+    this.save()
     return id
   }
 
